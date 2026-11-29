@@ -114,7 +114,7 @@ If the server is unreachable, busy or answers anything other than a valid verdic
 
 Your callers' quotes, including the identity of the machine they run on, go to the server you name. Callers that already trust you with their requests usually accept that; name a server they can trust too.
 
-A host whose runtime predates this option is not sent your server: the deploy or the signed policy is refused until the host is rolled, so your callers are never verified by a server you did not choose. To keep the whole decision in your hands, including which server is named, sign the policy with your wallet (`privasys apps policy approve --allowed-callers @callers.json`): the runtime then applies the version you signed.
+A host whose runtime predates this option is not sent your server: the deploy or the signed policy is refused until the host is rolled, so your callers are never verified by a server you did not choose. To change your callers on such a host in the meantime, for example to remove one, sign the policy without `attestation_server`. The option applies to container apps. To keep the whole decision in your hands, including which server is named, sign the policy with your wallet (`privasys apps policy approve --allowed-callers @callers.json`): the runtime then applies the version you signed.
 
 ## Client-Side Support
 
