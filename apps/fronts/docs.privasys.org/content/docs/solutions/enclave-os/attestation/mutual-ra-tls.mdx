@@ -96,6 +96,26 @@ A request with no client certificate is not refused: the same hostname serves br
 
 The connection tag `X-Privasys-Attestation` (`none`, `deterministic` or `challenge`) records how the connection itself was attested; the peer headers are what identify a calling app.
 
+#### Your own attestation server
+
+By default the manager verifies callers' quotes with the Privasys attestation server. An owner who wants that decision to rest on their own verifier names it in the allowed callers:
+
+```bash
+privasys apps allowed-callers my-app --data @callers.json --attestation-server https://as.example.com/verify
+```
+
+The callers' quotes for that app are then sent to your server, and every other app on the host keeps its own choice. Your server answers the same API as the [Privasys attestation server](https://github.com/Privasys/attestation-server) (a `POST` with the quote, answered with the verdict and the platform identity), so you can run that server yourself. The manager calls it the way a careful client calls any outside service:
+
+- an `https` URL on a public host name, reached on a public address, with no redirect followed;
+- no credential is sent, so your server sees only the quote;
+- a verdict is expected within ten seconds, and an answer up to 1 MiB.
+
+If the server is unreachable, busy or answers anything other than a valid verdict, the caller is refused, so the outcome always comes from the verifier you chose. The runtime keeps the server's verdicts for your app alone and starts afresh when you name another server.
+
+Your callers' quotes, including the identity of the machine they run on, go to the server you name. Callers that already trust you with their requests usually accept that; name a server they can trust too.
+
+A host whose runtime predates this option is not sent your server: the deploy or the signed policy is refused until the host is rolled, so your callers are never verified by a server you did not choose. To keep the whole decision in your hands, including which server is named, sign the policy with your wallet (`privasys apps policy approve --allowed-callers @callers.json`): the runtime then applies the version you signed.
+
 ## Client-Side Support
 
 The client certificate is a standing 24-hour leaf minted by the client's own runtime, with the key kept across re-mints; nothing is generated during the handshake. A container on Enclave OS Virtual cannot mint its own identity or produce a quote: its runtime issues the certificate and key, stamped with the app's id and code hash, and produces each connection's evidence; the container fetches both through the runtime's in-enclave API (the Go client's `NewEgressIdentity`). When the server's response says `client_evidence: "required"`, the SDK (Rust `connect_mutual`, the Go `Client` with a client certificate) obtains a fresh quote from its runtime bound to `client_context` and the connection's exporter, and sends the `present` message before any application data.
