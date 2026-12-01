@@ -7,7 +7,7 @@ import { CliWindow } from '@privasys/cli-window';
 const FEATURES = [
     {
         title: 'WASM modules',
-        description: 'Deploy lightweight WebAssembly modules inside Enclave OS Mini. Upload a pre-compiled .cwasm file, or link a GitHub repository and let our pipeline compile it for you. The smallest trust boundary available: just your code and the minimal runtime.'
+        description: 'Deploy lightweight WebAssembly modules inside Enclave OS Mini. Upload a WebAssembly module (.wasm) or link a GitHub repository; our reproducible builder compiles it for the enclave. The smallest trust boundary available: just your code and the minimal runtime.'
     },
     {
         title: 'Containers',
@@ -45,7 +45,7 @@ const STEPS = [
     {
         step: '3',
         title: 'Upload or link your code',
-        description: 'Upload a pre-compiled .cwasm file, push a container image, or link a GitHub repository for automated builds.'
+        description: 'Upload a WebAssembly module (.wasm), push a container image, or link a GitHub repository for automated builds.'
     },
     {
         step: '4',

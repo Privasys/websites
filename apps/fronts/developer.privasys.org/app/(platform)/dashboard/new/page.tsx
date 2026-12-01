@@ -3,7 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useAuth } from '~/lib/privasys-auth';
 import { useState, useRef, useCallback, useEffect } from 'react';
-import { createApp, uploadCwasm, checkAppName, detectAppType, listCachedImages, previewManifest, updateStoreListing } from '~/lib/api';
+import { createApp, uploadWasm, checkWasmFile, checkAppName, detectAppType, listCachedImages, previewManifest, updateStoreListing } from '~/lib/api';
 import { slugifyDisplayName, displayNameError } from '~/lib/appName';
 import type { AppType, CachedImage } from '~/lib/types';
 import type { ManifestStore } from '~/lib/api';
@@ -388,7 +388,9 @@ export default function NewApplicationPage() {
             });
 
             if (sourceMode === 'upload' && file) {
-                await uploadCwasm(session.accessToken, app.id, file);
+                // The builder compiles the .wasm; the app's first version is
+                // "building" until it reports, and deploys once it succeeds.
+                await uploadWasm(session.accessToken, app.id, file);
             }
 
             // Persist the App Store listing so the app is deploy-ready. We send the
@@ -490,7 +492,7 @@ export default function NewApplicationPage() {
                                         : 'border-black/10 dark:border-white/10 hover:border-black/30 dark:hover:border-white/30'
                                 }`}
                             >
-                                {m === 'github' ? 'GitHub' : m === 'package' ? 'Package URL' : m === 'cloud_image' ? 'Cloud-optimised image' : 'Upload .cwasm'}
+                                {m === 'github' ? 'GitHub' : m === 'package' ? 'Package URL' : m === 'cloud_image' ? 'Cloud-optimised image' : 'Upload .wasm'}
                             </button>
                         ))}
                     </div>
@@ -652,9 +654,18 @@ export default function NewApplicationPage() {
                                 <input
                                     ref={fileRef}
                                     type="file"
-                                    accept=".cwasm"
+                                    accept=".wasm,application/wasm"
                                     className="hidden"
-                                    onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+                                    onChange={(e) => {
+                                        const f = e.target.files?.[0] ?? null;
+                                        setError(null);
+                                        if (!f) { setFile(null); return; }
+                                        // Refuse a non-.wasm file here, before the app is created.
+                                        checkWasmFile(f).then(() => setFile(f), (err: unknown) => {
+                                            setFile(null);
+                                            setError(err instanceof Error ? err.message : String(err));
+                                        });
+                                    }}
                                 />
                                 {file ? (
                                     <div className="text-center">
@@ -665,7 +676,7 @@ export default function NewApplicationPage() {
                                     </div>
                                 ) : (
                                     <span className="text-sm text-black/30 dark:text-white/30">
-                                        Drop .cwasm file or click to browse
+                                        Drop a WebAssembly module (.wasm) or click to browse
                                     </span>
                                 )}
                             </div>

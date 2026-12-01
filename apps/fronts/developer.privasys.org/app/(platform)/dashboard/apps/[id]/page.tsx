@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useParams, useSearchParams, useRouter } from 'next/navigation';
 import { useAuth } from '~/lib/privasys-auth';
 import { useEffect, useState, useCallback, useRef } from 'react';
-import { getApp, listBuilds, listVersions, listDeployments, listCompatibleEnclaves, deleteApp, deployDirect, stopDeployment, getAppSchema, rpcCall, configComplete, updateStoreListing, publishApp, identiconUrl, getAppMcp, updateContainerMcp, detectContainerMcp, retryBuild, createVersion, stageProfile, promoteProfile, listPending, vaultExportTarget, pendingBinding, beginVaultApproval, beginVaultApprovalV2, policyApprovalRequired, pollVaultApproval, listRegistryTags, uploadAsset, listAppCommits, uploadVersionCwasm, getVersion, listCachedImages, listDeployLocations, listInstances, apiErrorCode, setAutoMigrate, getKeyApproval, addKeyApprovals, getBackupOptions, listAppBackups, getBackupPolicy, backupMonthlyGBP } from '~/lib/api';
+import { getApp, listBuilds, listVersions, listDeployments, listCompatibleEnclaves, deleteApp, deployDirect, stopDeployment, getAppSchema, rpcCall, configComplete, updateStoreListing, publishApp, identiconUrl, getAppMcp, updateContainerMcp, detectContainerMcp, retryBuild, createVersion, stageProfile, promoteProfile, listPending, vaultExportTarget, pendingBinding, beginVaultApproval, beginVaultApprovalV2, policyApprovalRequired, pollVaultApproval, listRegistryTags, uploadAsset, listAppCommits, uploadVersionWasm, checkWasmFile, getVersion, listCachedImages, listDeployLocations, listInstances, apiErrorCode, setAutoMigrate, getKeyApproval, addKeyApprovals, getBackupOptions, listAppBackups, getBackupPolicy, backupMonthlyGBP } from '~/lib/api';
 
 // The IdP that runs the vault step-up approval ceremony.
 const IDP_ORIGIN = process.env.NEXT_PUBLIC_IDP_ORIGIN || 'https://privasys.id';
@@ -2269,7 +2269,7 @@ function DeploymentsTab({ app, deployments, versions, enclaves, builds, token, o
 
     // Inline upgrade / deploy (no modal). pickVersion holds the source-specific
     // identifier: registry tag (package), commit sha (github), channel (cloud_image),
-    // or an AppVersion id (fallback). Upload apps use cwasmFile instead.
+    // or an AppVersion id (fallback). Upload apps use wasmFile instead.
     const [pickVersion, setPickVersion] = useState('');
     // Adopters deploy to a LOCATION (cloud region), not a specific enclave. The
     // management-service picks a compatible enclave in the chosen location.
@@ -2293,7 +2293,15 @@ function DeploymentsTab({ app, deployments, versions, enclaves, builds, token, o
     // keeps its size — growing is the Volumes page's resize, never a deploy
     // side effect — so the input only shows before the first deployment.
     const [pickStorageGB, setPickStorageGB] = useState('1');
-    const [cwasmFile, setCwasmFile] = useState<File | null>(null);
+    const [wasmFile, setWasmFile] = useState<File | null>(null);
+    // Take a module only if it is a WebAssembly .wasm (no .cwasm any more:
+    // the platform's builder compiles it).
+    function pickWasm(f: File) {
+        checkWasmFile(f).then(() => { setError(null); setWasmFile(f); }, (err: unknown) => {
+            setWasmFile(null);
+            setError(err instanceof Error ? err.message : String(err));
+        });
+    }
     const [working, setWorking] = useState(false);
     const [workMsg, setWorkMsg] = useState<string | null>(null);
     // In-flight vault step-up approval (see promoteWithStepUp). Non-null while
@@ -2686,7 +2694,7 @@ function DeploymentsTab({ app, deployments, versions, enclaves, builds, token, o
     async function handleConfirm() {
         if (tenancyChoice === 'shared' && !pickLocation) return;
         if (tenancyChoice === 'instance' && !pickInstance) return;
-        if (isUpload ? !cwasmFile : !pickVersion && !sizeChanged) return;
+        if (isUpload ? !wasmFile : !pickVersion && !sizeChanged) return;
         if (deployBlockedByCredits) {
             setError('Your credit balance is empty. Top up credits or redeem a code on the Billing page to deploy.');
             return;
@@ -2700,8 +2708,11 @@ function DeploymentsTab({ app, deployments, versions, enclaves, builds, token, o
             // immediately ready; a github commit must build first.
             let versionId = '';
             if (isUpload) {
+                // The platform's builder compiles the .wasm: the new version is
+                // "building" until it reports, and only a successful build deploys.
                 setWorkMsg('Uploading module…');
-                versionId = (await uploadVersionCwasm(token, app.id, cwasmFile as File)).id;
+                const uploaded = await uploadVersionWasm(token, app.id, wasmFile as File);
+                versionId = await waitForReady(uploaded.id);
             } else if (!pickVersion && sizeChanged && currentDeployment) {
                 // Resize: no new version picked — redeploy the RUNNING version
                 // with the newly chosen size. Must be resolved before the
@@ -2779,7 +2790,7 @@ function DeploymentsTab({ app, deployments, versions, enclaves, builds, token, o
                 setWorkMsg('Deploying…');
                 await deployDirect(token, app.id, versionId, pickLocation, sizeArg, deployOpts);
             }
-            if (!currentDeployment) { setPickVersion(''); setCwasmFile(null); }
+            if (!currentDeployment) { setPickVersion(''); setWasmFile(null); }
         } catch (e) {
             // A .cwasm compiled for a superseded WASM engine: the server has
             // already kicked off a recompile, so show a calm notice (and let the
@@ -2823,11 +2834,11 @@ function DeploymentsTab({ app, deployments, versions, enclaves, builds, token, o
             return (
                 <label
                     onDragOver={e => e.preventDefault()}
-                    onDrop={e => { e.preventDefault(); const f = e.dataTransfer.files?.[0]; if (f) setCwasmFile(f); }}
+                    onDrop={e => { e.preventDefault(); const f = e.dataTransfer.files?.[0]; if (f) pickWasm(f); }}
                     className="flex items-center justify-center gap-2 px-3 py-2 rounded-lg border-2 border-dashed border-black/15 dark:border-white/15 cursor-pointer hover:border-black/30 dark:hover:border-white/30 transition-colors text-xs text-black/50 dark:text-white/50"
                 >
-                    <input type="file" accept=".cwasm" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) setCwasmFile(f); }} />
-                    {cwasmFile ? cwasmFile.name : 'Drop a .cwasm module or click to upload'}
+                    <input type="file" accept=".wasm,application/wasm" className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) pickWasm(f); }} />
+                    {wasmFile ? wasmFile.name : 'Drop a WebAssembly module (.wasm) or click to upload'}
                 </label>
             );
         }
@@ -2975,7 +2986,7 @@ function DeploymentsTab({ app, deployments, versions, enclaves, builds, token, o
     // for the size the user had just picked.
     const currentSize = currentDeployment?.instance_size || app.instance_size || 'micro';
     const sizeChanged = app.app_type === 'container' && !!currentDeployment && pickSize !== currentSize;
-    const confirmDisabled = working || deployBlockedByCredits || storeMissing.length > 0 || (isUpload ? !cwasmFile : (!pickVersion && !sizeChanged));
+    const confirmDisabled = working || deployBlockedByCredits || storeMissing.length > 0 || (isUpload ? !wasmFile : (!pickVersion && !sizeChanged));
 
     // Why the Deploy/Upgrade button is greyed out. Credits and the store listing
     // already print their own amber line, so they return null here; everything
@@ -2983,7 +2994,7 @@ function DeploymentsTab({ app, deployments, versions, enclaves, builds, token, o
     // being broken rather than as something the developer can act on.
     function disabledReason(inUpgrade: boolean): string | null {
         if (working || deployBlockedByCredits || storeMissing.length > 0) return null;
-        if (isUpload) return cwasmFile ? null : 'Choose a .cwasm module to deploy.';
+        if (isUpload) return wasmFile ? null : 'Choose a WebAssembly module (.wasm) to deploy.';
         if (optLoading) return 'Loading versions…';
         if (optError) return `Could not list versions: ${optError}`;
         if (inUpgrade && sizeChanged && !pickVersion) return null; // resize is a valid submission

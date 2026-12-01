@@ -112,11 +112,6 @@ export interface CachedImage {
     created_at: string;
 }
 
-export interface ReviewRequest {
-    decision: 'approve' | 'reject';
-    note?: string;
-}
-
 export interface DeploymentLog {
     id: string;
     app_id: string;

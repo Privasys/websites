@@ -1,4 +1,4 @@
-import type { App, CreateAppRequest, ReviewRequest, DeploymentLog, BuildJob, Enclave, EnclaveApp, CreateEnclaveRequest, EnclaveMeasurements, AppVersion, AppDeployment, AttestationResult, TeeType, CachedImage, CloudProvider, CloudRegion, CloudRegionsMeta, Place, StorageRate } from './types';
+import type { App, CreateAppRequest, DeploymentLog, BuildJob, Enclave, EnclaveApp, CreateEnclaveRequest, EnclaveMeasurements, AppVersion, AppDeployment, AttestationResult, TeeType, CachedImage, CloudProvider, CloudRegion, CloudRegionsMeta, Place, StorageRate } from './types';
 import { getApiBaseUrl } from './api-base-url';
 import { ACCOUNT_HEADER, accountHeaders } from './current-account';
 import { callApp, AppCallError, type AppManifest } from '@privasys/app-call';
@@ -112,10 +112,31 @@ export function deleteApp(token: string, id: string, withVolume = false, withBac
     });
 }
 
-export async function uploadCwasm(token: string, appId: string, file: File): Promise<App> {
+// The largest .wasm the control plane accepts.
+export const MAX_WASM_BYTES = 32 * 1024 * 1024;
+
+// checkWasmFile refuses, before anything is sent, a file that is not a
+// WebAssembly module: the extension, the "\0asm" magic and the size limit.
+// The control plane checks the same; this only saves a pointless upload.
+export async function checkWasmFile(file: File): Promise<void> {
+    if (!file.name.toLowerCase().endsWith('.wasm')) {
+        throw new Error('Choose a WebAssembly module (.wasm). A pre-compiled .cwasm is no longer accepted: the platform compiles your .wasm itself.');
+    }
+    if (file.size > MAX_WASM_BYTES) {
+        throw new Error(`The module is larger than ${MAX_WASM_BYTES / (1024 * 1024)} MiB.`);
+    }
+    const head = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+    if (head.length < 4 || head[0] !== 0x00 || head[1] !== 0x61 || head[2] !== 0x73 || head[3] !== 0x6d) {
+        throw new Error('This file is not a WebAssembly module (.wasm).');
+    }
+}
+
+async function postWasm(path: string, token: string, file: File, version?: string): Promise<AppVersion> {
+    await checkWasmFile(file);
     const form = new FormData();
     form.append('file', file);
-    const res = await fetch(`${API_URL}/api/v1/apps/${encodeURIComponent(appId)}/upload`, {
+    if (version) form.append('version', version);
+    const res = await fetch(`${API_URL}${path}`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${token}` },
         body: form
@@ -125,6 +146,13 @@ export async function uploadCwasm(token: string, appId: string, file: File): Pro
         throw new ApiError(body.error || `Upload error ${res.status}`, res.status);
     }
     return res.json();
+}
+
+// uploadWasm sends a new WASM app's first module (.wasm). The platform's
+// builder compiles it; the returned version is "building" until the build
+// reports, and only a successful build can be deployed.
+export function uploadWasm(token: string, appId: string, file: File): Promise<AppVersion> {
+    return postWasm(`/api/v1/apps/${encodeURIComponent(appId)}/wasm`, token, file);
 }
 
 // uploadAsset uploads a public App Store image (icon or screenshot) and returns
@@ -157,13 +185,6 @@ export function adminListApps(token: string, status?: string): Promise<App[]> {
 
 export function adminGetApp(token: string, id: string): Promise<App> {
     return request<App>(`/api/v1/admin/apps/${encodeURIComponent(id)}`, token);
-}
-
-export function adminReviewApp(token: string, id: string, body: ReviewRequest): Promise<App> {
-    return request<App>(`/api/v1/admin/apps/${encodeURIComponent(id)}/review`, token, {
-        method: 'POST',
-        body: JSON.stringify(body)
-    });
 }
 
 export function adminDeployApp(token: string, id: string): Promise<App> {
@@ -854,22 +875,10 @@ export async function listAppCommits(token: string, appId: string): Promise<{ co
     return { commits: res.commits ?? [], ownerRepo: res.owner_repo ?? '' };
 }
 
-// uploadVersionCwasm uploads a new .cwasm and creates a ready version (the upgrade
-// path for upload-source WASM apps). Returns the created version.
-export async function uploadVersionCwasm(token: string, appId: string, file: File, version?: string): Promise<AppVersion> {
-    const form = new FormData();
-    form.append('file', file);
-    if (version) form.append('version', version);
-    const res = await fetch(`${API_URL}/api/v1/apps/${encodeURIComponent(appId)}/versions/upload`, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-        body: form
-    });
-    if (!res.ok) {
-        const body = await res.json().catch(() => ({ error: res.statusText }));
-        throw new ApiError(body.error || `Upload error ${res.status}`, res.status);
-    }
-    return res.json();
+// uploadVersionWasm sends a new version's module (.wasm) for an upload-source
+// WASM app. The returned version is "building" until the builder reports.
+export function uploadVersionWasm(token: string, appId: string, file: File, version?: string): Promise<AppVersion> {
+    return postWasm(`/api/v1/apps/${encodeURIComponent(appId)}/versions/wasm`, token, file, version);
 }
 
 // Source-aware version create (the enclave-upgrade plan, A.1): the server
