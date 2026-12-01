@@ -51,6 +51,15 @@ privasys apps action app load_model --arg name=qwen    # runs an owner operation
 
 An app that declares a `config` tool boots **frozen**: every endpoint returns 503 until the owner delivers its configuration, and the gate lifts automatically on success. Actions with a progress contract stream a progress bar until a terminal state.
 
+To read what your container printed, ask the enclave that runs it:
+
+```sh
+privasys apps logs my-app                     # the container's stderr
+privasys apps logs my-app --stream stdout --tail 65536
+```
+
+The CLI connects to the manager of the enclave that runs the app over RA-TLS. It checks the manager's attestation, its measurements, its enclave id and a production image before it sends your sign-in, so the logs travel from the enclave to your terminal and never through the control plane. Only the app's owner can read them. Container apps only; needs CLI v0.61.0 or later.
+
 ## Attest before you trust
 
 `privasys attest <app>` connects to the app's enclave through the gateway's L4 splice, challenges it with a fresh nonce, and verifies the hardware quote against the [attestation server](/solutions/enclave-os/attestation/ra-tls). You trust the enclave's hardware attestation, not the control plane.
@@ -78,7 +87,7 @@ privasys attest my-app --out ./att                       # dump certificate.pem,
 privasys attest my-app --format json                     # full result as JSON
 ```
 
-The data plane is direct too: `privasys apps call` connects to the enclave over RA-TLS, verifies the report-data binding locally, and streams the response. Pass `--attest` to add a full attestation-server quote check on the call.
+The data plane is direct too: `privasys apps call` connects to the enclave over RA-TLS and streams the response. Before it sends anything, every call verifies the enclave's quote with the attestation server, checks the fresh-nonce report-data binding, and pins the deployment that is running: the enclave measurements, the app id in the certificate, and the image digest (or, for a WASM app, the compiled module's hash) of the running version. If the platform cannot give any of those, or the enclave does not match them, the call is refused and exits with code `1`. This holds with `--host` too, so a call cannot be pointed at another app. From CLI v0.61.1; the old `--attest` flag is no longer needed.
 
 ## Upgrades and data keys
 
