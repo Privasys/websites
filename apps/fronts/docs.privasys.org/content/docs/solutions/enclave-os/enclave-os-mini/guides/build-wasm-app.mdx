@@ -184,7 +184,7 @@ To build the enclave with WASM runtime enabled, see [Deploy Enclave OS](/solutio
 The fastest way to deploy your WASM app is through the [Developer Platform](https://developer.privasys.org). Instead of building Enclave OS from source and managing SGX hardware yourself, the platform handles everything:
 
 1. **Sign in** at [developer.privasys.org](https://developer.privasys.org) with your GitHub account
-2. **Submit your app** by pasting a GitHub commit URL or uploading your `.cwasm` file
+2. **Submit your app** by pasting a GitHub commit URL or uploading your `.wasm`, which the platform compiles with its public builder
 3. **Reproducible build** - When linked to a GitHub commit, the platform runs a deterministic build via GitHub Actions. Anyone can check out the same commit, run the same build, and verify the output matches the deployed binary hash.
 4. **Automatic deployment** - Your app is deployed to an SGX enclave with RA-TLS certificates and attestation
 

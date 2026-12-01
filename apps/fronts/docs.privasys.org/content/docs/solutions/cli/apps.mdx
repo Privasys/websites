@@ -14,7 +14,9 @@ privasys apps deploy demo --watch
 privasys apps call demo hello --data '{"who":"world"}'
 ```
 
-Sources: `github` (the platform builds reproducibly from your commit), `package` (a pre-built container image, pinned by digest), `upload` (a pre-compiled `.cwasm`), or `cloud_image`. A description and category are required before the first deploy.
+Sources: `github` (the platform builds reproducibly from your commit), `package` (a pre-built container image, pinned by digest), `upload` (a WebAssembly `.wasm` you upload, which the platform's public builder compiles), or `cloud_image`. A description and category are required before the first deploy.
+
+For an `upload` app, send the module with `privasys apps upload <app> <file.wasm>` (up to 32 MiB); later versions go with `privasys apps versions upload <app> <file.wasm> [--version vX.Y.Z]`. The CLI prints the `.wasm`'s SHA-256, and a version is deployable once its build succeeds.
 
 `--watch` follows the rollout and returns once the app is **active and routable**: it waits for the gateway to pick up the new route, so an `attest` or `call` straight afterwards works.
 

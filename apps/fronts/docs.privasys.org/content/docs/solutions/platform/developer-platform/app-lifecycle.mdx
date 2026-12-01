@@ -25,7 +25,7 @@ submitted → under_review → approved → building → built → deployed
 When you submit an application, you provide:
 
 - **Application type** — WASM module or container
-- **Source** — GitHub commit URL (WASM), `.cwasm` upload (WASM), or container image reference (Container)
+- **Source** — GitHub commit URL (WASM), `.wasm` upload (WASM, compiled by the public builder), or container image reference (Container)
 - **Metadata** — name, description, and deployment configuration
 
 The application enters the **submitted** state and appears in your dashboard immediately.
@@ -67,7 +67,7 @@ The platform handles hardware allocation, certificate generation, and network co
 You can submit new versions of an existing application:
 
 1. Go to the application's detail page
-2. Submit a new GitHub commit or upload a new `.cwasm`
+2. Submit a new GitHub commit or upload a new `.wasm` (or run `privasys apps versions upload <app> <file.wasm>`)
 3. The new version goes through the same build and review process
 4. Once approved and built, it replaces the running version
 

@@ -28,18 +28,21 @@ Link a specific GitHub commit URL. The platform triggers a reproducible build vi
 
 **Why a specific commit?** Pinning to a commit ensures reproducibility. Anyone can check out the same commit and verify that the compiled output matches the deployed binary.
 
-### Manual upload
+### Upload a .wasm
 
-Upload a pre-compiled `.cwasm` file directly.
+Upload the WebAssembly module or component your build produced (`.wasm`, up to 32 MiB). Privasys's public [reproducible builder](https://github.com/Privasys/reproducible-app-builder) compiles it, and the version is deployable once that build succeeds. Its runs are public, so anyone can see the `.wasm` and its compiled form. The platform compiles every module itself, so you upload the `.wasm`.
 
-1. Go to **Dashboard > New Application**
-2. Select **WASM Module** as the application type
-3. Switch to the **Upload** tab
-4. Drag and drop or select your `.cwasm` file
-5. Enter a name and description
-6. Submit the application
+From the CLI:
 
-Manual upload is useful for testing or when the source is not on GitHub. For production deployments, GitHub commit linking is recommended because it enables reproducible builds.
+```bash
+privasys apps create --name my-app --source upload
+privasys apps upload my-app target/wasm32-wasip2/release/my_app.wasm           # first version
+privasys apps versions upload my-app target/wasm32-wasip2/release/my_app.wasm  # a later version
+```
+
+The CLI prints the `.wasm`'s SHA-256 so you can compare it with your own file. From the dashboard, choose **WASM Module** in **Dashboard > New Application**, switch to the **Upload** tab and select your `.wasm`.
+
+For production deployments, GitHub commit linking is recommended because anyone can rebuild the module from your source.
 
 ## Reproducible builds
 
