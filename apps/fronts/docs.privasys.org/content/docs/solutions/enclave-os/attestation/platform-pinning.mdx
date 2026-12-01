@@ -57,6 +57,8 @@ privasys attest my-app                                              # prints the
 privasys attest my-app --allowed-platform d4602590b11c770aa7b9ee404649e802
 ```
 
+A vault key can be pinned the same way: `allowed_platform_ids` on its attestation profile names the platforms the key is released to, and the vault asks each attestation server of the profile for the caller's platform and checks every answer against the list itself. See [Access control](/solutions/enclave-vaults/access-control#attestation-profiles).
+
 The identifier names the host, not the VM. On a cloud provider a stop and start can land the VM on a different host, and the list then has to be updated. That is the intended behaviour of pinning.
 
 ## Revocation

@@ -70,6 +70,28 @@ privasys vault key renew my-vault release --threshold 3  # and change how many v
 
 Renewal moves the key to the active constellation and needs your approval in the wallet, which names the vaults and the vault build the key goes to. It needs CLI v0.58.1 or later (v0.58.3 or later on the test platform), and a key created on vault v0.39.0 or later. Since v0.58.5 the wallet notification names the key and its key vault. `rm` on an `ed25519` key destroys its share on every vault.
 
+## Several approvers
+
+A key can require more than a sign-in on the operations that govern it. `key-policy` changes a key's rules directly on its vaults, with your approval in the wallet:
+
+```sh
+privasys key-policy add-holder <key-handle> --holder <holder-id> --op DeleteKey   # also require a pinned wallet holder's approval
+privasys key-policy remove-holder <key-handle> --holder <holder-id>               # with that holder's own approval
+```
+
+A holder approves on one of the phones listed in their holder record, and the vaults check that approval themselves. Once a key asks for a holder, the holder also approves every change to the key's rules, so a sign-in alone can never remove them. See [Access control](/solutions/enclave-vaults/access-control#several-approvers).
+
+On the development platform, a pinned security key can approve too (Windows only for now):
+
+```sh
+privasys vault credential register --label "desk key"                  # prints the credential for the policy
+privasys key-policy add-credential <key-handle> --credential cred.json --op DeleteKey
+privasys vault approve request.json --out proof.json                   # the security key's holder approves
+privasys vault key rm my-vault signer --approval-proof proof.json       # the requester presents the proof
+```
+
+The security key is registered to a relying party that no website can use. `vault approve` rebuilds the operation from the key's vaults themselves, shows it, and has the security key sign it.
+
 ## User secrets
 
 `secrets` is the lightweight path for a personal key that is not inside a named vault:

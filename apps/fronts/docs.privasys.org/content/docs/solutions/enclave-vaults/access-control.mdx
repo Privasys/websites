@@ -1,6 +1,6 @@
 ---
 title: Access Control
-description: KeyPolicy, principals, attestation profiles and step-up approvals for Enclave Vaults.
+description: KeyPolicy, principals, attestation profiles, step-up approvals, several approvers and hardware pinning for Enclave Vaults.
 ---
 
 Every key in Enclave Vaults carries a `KeyPolicy` that controls **who** can do **what**, **under which attestation conditions**, and **with which approvals**. The policy is part of the sealed state of the vault and is enforced inside the enclave on every call. There is no admin override.
@@ -9,20 +9,21 @@ A policy has four parts: `principals` (who is recognised), `operations` (what ea
 
 ## Principals
 
-The vault recognises two kinds of principal.
+The vault recognises three kinds of principal.
 
 | Principal | Authentication | Matched on |
 |---|---|---|
 | **OIDC** | A bearer JWT, verified against the vault's configured issuer and audience through JWKS | `issuer`, and `sub`, and the token's roles against `required_roles`. An empty `sub` matches by role alone |
 | **TEE** | Mutual RA-TLS: the caller's SGX or TDX quote is read from its certificate and verified through an attestation server | an [attestation profile](#attestation-profiles) |
+| **Holder** | Never calls: it approves. A person whose devices the vaults list in a [holder record](#holders); each approval is signed by one of those devices | the record's `holder_id` |
 
 The policy names them in four slots:
 
 | Slot | Kind | Typical use |
 |---|---|---|
 | `owner` | OIDC, required | the person or service that owns the key |
-| `managers` | OIDC, any number | people who approve sensitive operations or new measurements |
-| `auditors` | OIDC, any number | people who read the key's audit log |
+| `managers` | OIDC or holder, any number | people who approve sensitive operations or new measurements |
+| `auditors` | OIDC or holder, any number | people who read the key's audit log |
 | `tees` | TEE, any number | the enclaves allowed to use the key |
 
 A principal that is not listed cannot influence the key in any way. Rules refer to them as `Owner`, `Manager(i)`, `Auditor(i)`, `Tee(i)` or `AnyTee`.
@@ -50,6 +51,7 @@ An operation is allowed when **any** rule lists the operation and the caller, an
 | Condition | Meaning |
 |---|---|
 | `OidcStepUp { required_amr, operation_bound, fresh_for_seconds, binding }` | The caller's token proves a fresh step-up, bound to this operation; see below. |
+| `Approvals { from, min_distinct, distinct_from_proposer }` | At least `min_distinct` of the person slots in `from` approved this exact operation; see [Several approvers](#several-approvers). |
 
 ### Step-up
 
@@ -71,6 +73,28 @@ A new key's policy must ask for a wallet approval (a passkey step-up bound to th
 
 Exporting a key you created through the platform always requires an operation-bound WebAuthn step-up no older than 300 seconds.
 
+## Several approvers
+
+An `Approvals` condition asks for consent from approvers the vault verifies itself, beside or instead of the caller's own step-up:
+
+```json
+{ "Approvals": { "from": [{ "Manager": 0 }], "min_distinct": 1, "distinct_from_proposer": false } }
+```
+
+`from` names person slots (`Owner`, `Manager(i)`, `Auditor(i)`), and `min_distinct` of them must approve. Each approval is bound to the same operation text as a step-up (the constellation, the operation, the key, the target, the policy version, the approver, a nonce and an expiry) and travels with the request. A vault accepts each approval once.
+
+Once any rule asks for an approver's consent, every rule that lets a person change the policy names that approver too, so a sign-in alone can never remove them. The owner adds holders even where `owner_can` does not list `Managers` or `Operations`, and removes one only with that holder's own approval.
+
+### Holders
+
+A holder is a person whose approving devices are listed in a **holder record** that the vaults keep. The record starts from the holder's own root key and changes only through statements that the root or an enrolled device signs: adding a device, removing one, or moving to a new root. A removal is final: a returning phone enrols with a new key. Because the vaults check the record themselves, adding a phone to approve with, or losing one, is a signed change the holder makes, which no identity provider can make for them.
+
+With the CLI, `privasys key-policy add-holder <key-handle> --holder <holder-id>` adds a holder to a key, and `remove-holder` takes them off.
+
+### Providers and security keys
+
+Available on the development platform. A key can name its own identity providers, for example a company's own tenant, each as an issuer and an audience with the claims to read, and its principals point at one of them. A provider that does not put the operation into its tokens identifies people and lets them call; its people approve with a **pinned security key**: a credential the key's policy names by its public key, registered to a relying party that no website can use. The vault checks the security key's signature over the operation text itself. See [Using the CLI](/solutions/cli/vault#several-approvers) for the commands.
+
 ## Attestation profiles
 
 An attestation profile describes what a calling enclave must look like.
@@ -82,6 +106,7 @@ An attestation profile describes what a calling enclave must look like.
 | `attestation_servers` | The attestation servers that may verify the caller's quote. At least one. |
 | `required_oids` | `(oid, expected_value)` pairs that must appear in the caller's RA-TLS certificate, such as the app's code hash. |
 | `acceptable_tcb_statuses` | The platform TCB statuses accepted from the attestation server. A `Revoked` platform always fails. |
+| `allowed_platform_ids` | Optional: the hardware platforms the key is released to, as the attestation server identifies them. When set, every attestation server of the profile must report a platform on the list. |
 
 A policy usually lists several measurements or profiles (for example, the version running now and the next one) so that operations continue across deploys.
 
