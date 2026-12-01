@@ -139,10 +139,20 @@ Surfaces are declared in the `surfaces` block of `privasys.json`, which rides th
 
     // Per-client rate limit on the clear leg. Defaults: 10 requests per
     // second with a burst of 50.
-    "limits": { "rps": 10, "burst": 50 }
+    "limits": { "rps": 10, "burst": 50 },
+
+    // Page security headers the runtime sets on every static response.
+    // Your app's own copies never reach the browser (see the response
+    // allow-list below), so this is where a page's CSP lives.
+    "security_headers": {
+      "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'",
+      "X-Content-Type-Options": "nosniff"
+    }
   }
 }
 ```
+
+The headers `security_headers` accepts are `Content-Security-Policy` (with its `frame-ancestors` directive), `Content-Security-Policy-Report-Only`, `X-Content-Type-Options` (`nosniff` only), `X-Frame-Options` (`DENY` or `SAMEORIGIN`), `Referrer-Policy` (`no-referrer`, `same-origin`, `strict-origin` or `strict-origin-when-cross-origin`), `Permissions-Policy`, `Cross-Origin-Opener-Policy`, `Cross-Origin-Embedder-Policy` and `Cross-Origin-Resource-Policy`. Each one only restricts what the browser does with your page. Any other header, an empty value or a value over 4,096 bytes refuses the version at load, with the reason. Because the declaration is in the measured manifest, the page's policy is part of the attested identity: a verifier reads it off the image, and changing it changes the digest. Runtimes before `tdx-v0.2.155` ignore the block.
 
 Applications built before the `surfaces` block existed declared their shell through the `org.privasys.static-unsealed-prefixes` image label, a comma-separated list of prefixes. The label still works as an alias for `surfaces.static` (the runtime takes the union of both). New applications declare the manifest.
 
@@ -151,7 +161,7 @@ Applications built before the `surfaces` block existed declared their shell thro
 These rules are enforced by the enclave runtime, so a mistake in application code cannot turn a public route into a channel for account data.
 
 1. **Anonymous by construction.** Before the application sees the request, the runtime keeps only an allow-list of request headers (`Accept`, `Accept-Encoding`, `Accept-Language`, `Cache-Control`, `Content-Type`, `Content-Length`, `If-None-Match`, `If-Modified-Since`, `Range`, `User-Agent`, `Origin`, `X-Forwarded-Proto`, `X-Forwarded-Host`, and the route's declared headers) and deletes every other one. `Authorization`, `Cookie` and every `X-Privasys-*` header are gone, the runtime never asserts `X-Privasys-Sub` or a payer, and nothing on the request identifies an account. A credential that still arrives (a bearer your page attached to a public fetch) is dropped and **counted**: the application's attestation tab shows that credentials reached the gateway on a public route, so you learn on dev, before production.
-2. **Nothing for the browser to send.** On the response the runtime keeps only `Content-Type`, `Content-Length`, `Content-Encoding`, `Content-Disposition`, `Content-Range`, `Accept-Ranges`, `Cache-Control`, `Expires`, `ETag`, `Last-Modified`, `Location`, `Retry-After`, `Vary` and `Date`, plus its own CORS headers. `Set-Cookie` never passes, so no cookie is ever set on the application origin and a browser has none to send past the gateway. An application header such as `X-User-Id` is dropped. Static responses carry `Referrer-Policy: same-origin`.
+2. **Nothing for the browser to send.** On the response the runtime keeps only `Content-Type`, `Content-Length`, `Content-Encoding`, `Content-Disposition`, `Content-Range`, `Accept-Ranges`, `Cache-Control`, `Expires`, `ETag`, `Last-Modified`, `Location`, `Retry-After`, `Vary` and `Date`, plus its own CORS headers. `Set-Cookie` never passes, so no cookie is ever set on the application origin and a browser has none to send past the gateway. An application header such as `X-User-Id` is dropped, and so is a `Content-Security-Policy` your app sets itself. Static responses carry `Referrer-Policy: same-origin` and the headers declared in `surfaces.security_headers` (a declared `Referrer-Policy` replaces the default).
 3. **The application can tell.** Every request carries `X-Privasys-Transport`, set by the runtime and never by a client: `public` on the clear leg, `sealed` from a sealed session, `attested` when TLS ended at the enclave, `direct` on your own [custom domain](/solutions/platform/developer-platform/custom-domains). A private handler refuses `public`.
 4. **No payer, no price.** A route that carries an `x-privasys.price` cannot be static or public. The platform refuses the version, and the runtime refuses to load the image, with a clear message. The configure endpoint can never be public either.
 5. **Bounded.** A per-client token bucket (keyed by the client address the gateway forwards, an IPv6 client by its /64) applies to every clear request, with defaults of 10 requests per second and a burst of 50, overridable in `surfaces.limits`. A full bucket answers `429` with `Retry-After`. The runtime holds at most 50,000 client buckets. Private routes are bounded by the session and spend machinery instead.
