@@ -19,7 +19,7 @@ Exit codes are stable so scripts and agents can branch on the failure class:
 | Code | Meaning |
 | --- | --- |
 | `0` | success |
-| `1` | generic error, or a refused attestation check (`apps call`, `apps logs`): the enclave did not prove what the CLI pinned, and nothing was sent |
+| `1` | generic error, or a refused attestation check (`apps attest`, `apps call`, `apps logs`): the enclave did not prove what the CLI pinned, and nothing was sent |
 | `3` | not authenticated |
 | `4` | not authorized |
 | `5` | not found |

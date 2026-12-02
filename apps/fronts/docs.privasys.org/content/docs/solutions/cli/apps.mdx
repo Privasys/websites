@@ -64,29 +64,43 @@ The CLI connects to the manager of the enclave that runs the app over RA-TLS. It
 
 ## Attest before you trust
 
-`privasys attest <app>` connects to the app's enclave through the gateway's L4 splice, challenges it with a fresh nonce, and verifies the hardware quote against the [attestation server](/solutions/enclave-os/attestation/ra-tls). You trust the enclave's hardware attestation, not the control plane.
+`privasys apps attest <app>` connects to the app's enclave through the gateway's L4 splice, challenges it with a fresh nonce, and verifies the hardware quote against the [attestation server](/solutions/enclave-os/attestation/ra-tls). It then checks that the enclave is this app: the host's recorded measurement, the app id in the certificate, and the running version's code hash. The hardware verdict never comes from the control plane. The app check compares with the platform's own records; to check without relying on them, pin a measurement you know yourself with `--mr`. (`privasys attest <app>` is the same command; before CLI v0.70.0 it is the only form.)
 
 ```text
 host          my-app.apps.privasys.org:443
-tls           TLSv1.3  TLS_AES_128_GCM_SHA256
+tls           TLSv1.3 TLS_AES_128_GCM_SHA256
 quote type    TDX Quote
-challenged    true   nonce 42e0ac75…
-workload      code b453d9aa…   image my-app:817987b
+challenged    true
 quote status  OK
+mrtd          f21e6b48…
+rtmr1         085f963b…
+rtmr2         60e30512…
+mr            tdx:f21e6b48…:085f963b…:60e30512…
 platform      d4602590b11c770aa7b9ee404649e802 (instance id; ppid b8a2d1ca…)
-✓ VERIFIED    hardware attestation matches the source
+app           measurement, app id and code match the running deployment
+VERIFIED      true
 ```
+
+The `mr` row is the enclave's measurement as one value: what it booted, as the hardware reports it. Pass it back with `--mr` to require that exact runtime:
+
+| Enclave | `mr` | What it covers |
+| --- | --- | --- |
+| Intel SGX | `sgx:<mrenclave>` | the enclave's code |
+| Intel TDX | `tdx:<mrtd>:<rtmr1>:<rtmr2>` | the virtual firmware, the boot loader, then the kernel, initrd and command line |
+| AMD SEV-SNP | `snp:<measurement>` | the launch measurement |
+
+The three TDX values are always compared together. RTMR2 covers the OS image, but the software that boots before it fills it in, so on its own it proves nothing: the firmware (MRTD) and the boot loader (RTMR1) have to be the expected ones too. An enclave of another type never matches, and a malformed or empty `--mr` is refused. `--mr` replaces `--mrtd` and `--mrenclave`.
 
 The `platform` row is the physical machine's identity read from the verified quote; see [platform pinning](/solutions/enclave-os/attestation/platform-pinning) for pinning it and for revocation.
 
 Useful flags:
 
 ```sh
-privasys attest my-app --host my-app.apps.privasys.org   # skip the control-plane hostname lookup entirely
-privasys attest my-app --mrtd <hex>                      # pin an expected measurement
-privasys attest my-app --allowed-platform <hex>          # pin the physical machine (the "platform" row; repeatable)
-privasys attest my-app --out ./att                       # dump certificate.pem, quote.bin, attestation.json
-privasys attest my-app --format json                     # full result as JSON
+privasys apps attest my-app --mr tdx:<mrtd>:<rtmr1>:<rtmr2>   # require a measurement (the "mr" row)
+privasys apps attest my-app --allowed-platform <hex>          # pin the physical machine (the "platform" row; repeatable)
+privasys apps attest my-app --host my-app.apps.privasys.org   # ask the control plane nothing; which app answers is not checked
+privasys apps attest my-app --out ./att                       # dump certificate.pem, quote.bin, attestation.json
+privasys apps attest my-app --format json                     # full result as JSON
 ```
 
 The data plane is direct too: `privasys apps call` connects to the enclave over RA-TLS and streams the response. Before it sends anything, every call verifies the enclave's quote with the attestation server, checks the fresh-nonce report-data binding, and pins the deployment that is running: the enclave measurements, the app id in the certificate, and the image digest (or, for a WASM app, the compiled module's hash) of the running version. If the platform cannot give any of those, or the enclave does not match them, the call is refused and exits with code `1`. This holds with `--host` too, so a call cannot be pointed at another app. From CLI v0.61.1; the old `--attest` flag is no longer needed.
