@@ -42,7 +42,12 @@ function explain(err: unknown): Error {
     if (msg.includes('not signed in') || msg.includes('no-session')) {
         return new Error('Your sign-in to the portal has ended. Sign in again, then retry.');
     }
-    if (msg.includes('needs an audience') || msg.includes('no-push')) {
+    // A wallet session that does not know which phone to ask.
+    if (msg.includes('no-push')) {
+        return new Error('The portal could not send the approval request to your phone: this sign-in did not record which phone to ask. Sign out, sign in with the Privasys Wallet again, then retry.');
+    }
+    // Signed in with a passkey or a provider: only a wallet session reaches an enclave.
+    if (msg.includes('needs an audience')) {
         return new Error('This needs a sign-in with the Privasys Wallet. Sign out, sign in with the wallet, then retry.');
     }
     if (msg.includes('timeout')) {
