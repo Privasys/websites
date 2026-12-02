@@ -5,24 +5,46 @@ description: JSON output, stable exit codes, named configurations, and environme
 
 ## Output
 
-Every command takes `--format json` (and `yaml`), and output auto-switches to JSON when stdout is not a TTY, so pipes and agents always get machine-readable output without asking. `--no-input` never prompts.
+Every command takes `--json`, short for `--format json` (`--format yaml` works too), and output switches to JSON by itself when stdout is not a terminal, so pipes and agents always get machine-readable output without asking. Only the result goes to stdout: progress, warnings and questions go to stderr. `--no-input` never prompts, and never confirms for you: `apps delete` needs `--force`.
 
 ```sh
 TOKEN=$(privasys auth print-access-token)        # pipe a bearer into curl
-privasys apps list --format json | jq '.[].name'
+privasys apps list --json | jq '.[].name'
 ```
+
+The tables are for people and change between releases: states, relative times and amounts in pounds are easier to read than the records behind them. Scripts should read the JSON, which keeps the platform's exact values.
+
+A few commands print something of their own whatever the format: `apps call` (the app's response), `apps logs`, `auth print-access-token`, `config get`, `apps key backup-password`, `vault credential register`, and the servers (`mcp serve`, `vault serve`, `dev run`).
+
+## Errors
+
+An error goes to stderr and sets the exit code. When you ask for JSON (`--json`, `--format json`, `PRIVASYS_FORMAT` or the configuration), the error is JSON too:
+
+```json
+{
+  "error": {
+    "code": "not_found",
+    "message": "this app has no signed policy",
+    "status": 404
+  }
+}
+```
+
+`status` is the platform's HTTP status, when the platform refused. Branch on `code`; the message is for people and can change. JSON errors, `--json` and the codes below are in CLI v0.71.0 and later.
 
 ## Exit codes
 
 Exit codes are stable so scripts and agents can branch on the failure class:
 
-| Code | Meaning |
-| --- | --- |
-| `0` | success |
-| `1` | generic error, or a refused attestation check (`apps attest`, `apps call`, `apps logs`): the enclave did not prove what the CLI pinned, and nothing was sent |
-| `3` | not authenticated |
-| `4` | not authorized |
-| `5` | not found |
+| Exit code | `code` | Meaning |
+| --- | --- | --- |
+| `0` | | success |
+| `1` | `error` | any other error |
+| `1` | `usage` | the command line cannot run as written: an unknown command, flag or format |
+| `1` | `attestation_refused` | a refused attestation check (`apps attest`, `apps call`, `apps logs`): the enclave did not prove what the CLI pinned, and nothing was sent |
+| `3` | `not_authenticated` | you are not signed in, or the platform did not accept your sign-in |
+| `4` | `not_authorized` | your account cannot do this |
+| `5` | `not_found` | nothing has that name or id |
 
 ## Choosing an environment
 
@@ -57,7 +79,7 @@ A custom environment with its own audience names it in the configuration (`audie
 
 ## Configuration
 
-Configuration lives at `~/.privasys/config.yaml` (named configurations). Global flags: `--endpoint`, `--test`, `--issuer`, `--account`, `--format`, `--no-input`, `--quiet`. To make an environment sticky (instead of passing a flag each time), set it in the config:
+Configuration lives at `~/.privasys/config.yaml` (named configurations). Global flags: `--endpoint`, `--test`, `--issuer`, `--account`, `--format`, `--json`, `--no-input`, `--quiet`. To make an environment sticky (instead of passing a flag each time), set it in the config:
 
 ```sh
 privasys config set endpoint https://api.developer.privasys.org
