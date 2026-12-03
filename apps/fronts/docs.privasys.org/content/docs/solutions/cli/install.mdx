@@ -62,6 +62,24 @@ privasys version
 If you install into a shell whose applications are already running (an editor, an agent, a terminal multiplexer), restart them so they pick up the updated PATH. A running app keeps the PATH it started with.
 </Callout>
 
+## Tab completion
+
+The CLI completes its commands and flags, and the names of your own apps, instances, volumes and vaults, read from the platform with your sign-in (names need CLI v0.72.0 or later). Turn it on once for your shell:
+
+```sh
+# PowerShell: add this line to your $PROFILE
+privasys completion powershell | Out-String | Invoke-Expression
+
+# bash: add this line to your ~/.bashrc (it needs the bash-completion package)
+source <(privasys completion bash)
+
+# zsh and fish: these say where the script goes
+privasys completion zsh --help
+privasys completion fish --help
+```
+
+Then press Tab: `privasys apps logs <Tab>` offers your apps. Add `--test` or `--prod` before the name to choose the platform it looks on.
+
 ## Update
 
 The CLI updates itself:

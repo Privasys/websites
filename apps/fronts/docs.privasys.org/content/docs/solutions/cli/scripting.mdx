@@ -48,21 +48,30 @@ Exit codes are stable so scripts and agents can branch on the failure class:
 
 ## Choosing an environment
 
-The CLI talks to **production** by default (`https://api.developer.privasys.org`). Two flags switch that per command:
+The CLI talks to **production** (`https://api.developer.privasys.org`) unless your configuration names another platform. A flag chooses it for one command:
 
-| Flag | Environment |
+| Flag | Platform |
 | --- | --- |
-| _(none)_ | Production (default) |
-| `--test` | The Privasys test / dev environment |
-| `--endpoint <url>` | A custom environment (self-hosted or staging) |
+| _(none)_ | the one in your configuration; production if you never set one |
+| `--prod` | production, whatever your configuration says (CLI v0.72.0 and later) |
+| `--test` | the Privasys test platform |
+| `--endpoint <url>` | a custom environment (self-hosted or staging) |
 
 ```sh
-privasys apps list                 # production
-privasys apps list --test          # test/dev environment
-privasys apps list --endpoint https://api.example.com   # custom
+privasys apps list --prod
+privasys apps list --test
+privasys apps list --endpoint https://api.example.com
 ```
 
-`--endpoint` overrides `--test`. Authentication always uses the production issuer (`privasys.id`), so your identity is the same in every environment.
+A flag wins over `PRIVASYS_ENDPOINT`, which wins over the saved configuration. `--prod` cannot be combined with the other two, and `--endpoint` overrides `--test`. In a script, name the platform, so it does the same thing on every machine.
+
+On a terminal, the CLI says when it is not talking to production, and why:
+
+```text
+[test platform, from your saved configuration; --prod for production]
+```
+
+Authentication always uses the production issuer (`privasys.id`), so your identity is the same on every platform.
 
 Each platform has its own **audience**, and the CLI asks the issuer for tokens addressed to the platform it talks to:
 
@@ -79,7 +88,7 @@ A custom environment with its own audience names it in the configuration (`audie
 
 ## Configuration
 
-Configuration lives at `~/.privasys/config.yaml` (named configurations). Global flags: `--endpoint`, `--test`, `--issuer`, `--account`, `--format`, `--json`, `--no-input`, `--quiet`. To make an environment sticky (instead of passing a flag each time), set it in the config:
+Configuration lives at `~/.privasys/config.yaml` (named configurations). Global flags: `--prod`, `--test`, `--endpoint`, `--issuer`, `--account`, `--format`, `--json`, `--no-input`, `--quiet`. To make an environment sticky (instead of passing a flag each time), set it in the config:
 
 ```sh
 privasys config set endpoint https://api.developer.privasys.org
@@ -108,4 +117,4 @@ privasys config list
 | `PRIVASYS_FORMAT` | output format |
 | `PRIVASYS_SERVICE_KEY` | service-account key (unattended auth) |
 | `PRIVASYS_ACCESS_TOKEN` | a raw bearer, bypassing stored sessions |
-| `PRIVASYS_NO_INPUT` | never prompt |
+| `PRIVASYS_NO_INPUT` | never prompt, when set to anything but `0`, `false` or `no` (CLI v0.72.0 and later) |
