@@ -29,6 +29,7 @@ import { RtmrVerifier } from '~/components/rtmr-verifier';
 import { AttestationConnect, AttestationResultView, useAttestation } from '@privasys/attestation-view';
 import { PlaceLabel, Datacentre } from '~/components/place';
 import { useConfirm } from '~/components/confirm-dialog';
+import { CopyButton } from '~/components/copy-button';
 import { BackupsTab, BACKUP_DELETION_COPY } from '~/components/backups';
 
 // An approval waiting on the owner's wallet: what the card shows.
@@ -870,8 +871,6 @@ function ApiTestingTab({ appId, token, deployments, versions }: { appId: string;
     const [sending, setSending] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [elapsed, setElapsed] = useState<number | null>(null);
-    const [copied, setCopied] = useState(false);
-    const [cliCopied, setCliCopied] = useState(false);
     // Consent gate for priced calls (x-privasys.price): true = the charge
     // strip is showing and the next confirm actually sends.
     const [priceConfirm, setPriceConfirm] = useState(false);
@@ -1040,12 +1039,6 @@ function ApiTestingTab({ appId, token, deployments, versions }: { appId: string;
         setResponseStatus(entry.status);
         setElapsed(entry.elapsed);
         setError(entry.status === 'error' ? entry.response : null);
-    }
-
-    function handleCopy(text: string) {
-        navigator.clipboard.writeText(text);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 1500);
     }
 
     const allFuncs = schema ? getAllFunctions(schema) : [];
@@ -1305,12 +1298,7 @@ function ApiTestingTab({ appId, token, deployments, versions }: { appId: string;
                             <span className="text-xs font-semibold">CLI</span>
                             <span className="text-[10px] text-black/30 dark:text-white/30">the same call from your terminal — direct to the enclave over RA-TLS, attestation verified first</span>
                         </div>
-                        <button
-                            onClick={() => { navigator.clipboard.writeText(cliCommand); setCliCopied(true); setTimeout(() => setCliCopied(false), 1500); }}
-                            className="text-[11px] px-2 py-1 rounded-md border border-black/10 dark:border-white/10 text-black/50 dark:text-white/50 hover:text-black dark:hover:text-white transition-colors"
-                        >
-                            {cliCopied ? 'Copied ✓' : 'Copy'}
-                        </button>
+                        <CopyButton text={cliCommand} />
                     </div>
                     <pre className="px-4 py-2.5 text-[11px] leading-relaxed font-mono overflow-x-auto whitespace-pre-wrap break-all text-black/70 dark:text-white/70">
                         <span className="select-none text-black/30 dark:text-white/30">$ </span>{cliCommand}
@@ -1341,16 +1329,7 @@ function ApiTestingTab({ appId, token, deployments, versions }: { appId: string;
                                 <span className="text-[11px] text-black/30 dark:text-white/30">{elapsed}ms</span>
                             )}
                         </div>
-                        <button
-                            onClick={() => handleCopy(response || error || '')}
-                            className="flex items-center gap-1 text-[11px] text-black/40 dark:text-white/40 hover:text-black/70 dark:hover:text-white/70 transition-colors"
-                        >
-                            {copied ? (
-                                <><svg className="w-3.5 h-3.5 text-emerald-500" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M5 13l4 4L19 7" /></svg> Copied</>
-                            ) : (
-                                <><svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24"><path d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z" /></svg> Copy</>
-                            )}
-                        </button>
+                        <CopyButton text={response || error || ''} />
                     </div>
                     {/* Response headers — mirrors the request tile's section. */}
                     {respMeta && respMeta.headers.length > 0 && (
@@ -3503,19 +3482,22 @@ function DeploymentsTab({ app, deployments, versions, enclaves, builds, token, o
 
             {/* Previous deployments (compact) */}
             {pastDeployments.length > 0 && (
-                <section>
-                    <div className="flex items-center justify-between mb-3">
+                <section className="rounded-xl border border-black/10 dark:border-white/10 overflow-hidden">
+                    <div className="flex items-center justify-between gap-4 px-4 py-2.5 border-b border-black/10 dark:border-white/10 bg-black/2 dark:bg-white/2">
                         <h2 className="text-sm font-semibold">Previous deployments</h2>
-                        <button
-                            onClick={handleClearPast}
-                            disabled={clearingPast}
-                            className="text-xs text-black/50 dark:text-white/50 hover:text-black dark:hover:text-white transition-colors disabled:opacity-50"
-                        >
-                            {clearingPast ? 'Clearing…' : 'Clear'}
-                        </button>
+                        <div className="flex items-center gap-4 text-xs text-black/50 dark:text-white/50">
+                            {pastDeployments.length > PAST_DEPLOYMENTS_SHOWN && (
+                                <button onClick={() => setShowAllPast(v => !v)} className="hover:text-black dark:hover:text-white transition-colors">
+                                    {showAllPast ? 'Show fewer' : `Show all ${pastDeployments.length}`}
+                                </button>
+                            )}
+                            <button onClick={handleClearPast} disabled={clearingPast} className="hover:text-black dark:hover:text-white transition-colors disabled:opacity-50">
+                                {clearingPast ? 'Clearing…' : 'Clear'}
+                            </button>
+                        </div>
                     </div>
-                    {clearPastError && <p className="mb-3 text-xs text-red-600 dark:text-red-400">{clearPastError}</p>}
-                    <div className="divide-y divide-black/5 dark:divide-white/5 rounded-xl border border-black/10 dark:border-white/10">
+                    {clearPastError && <p className="px-4 pt-2.5 text-xs text-red-600 dark:text-red-400">{clearPastError}</p>}
+                    <div className="divide-y divide-black/5 dark:divide-white/5">
                         {(showAllPast ? pastDeployments : pastDeployments.slice(0, PAST_DEPLOYMENTS_SHOWN)).map((dep) => {
                             const version = versionMap[dep.version_id];
                             const enclave = enclaveMap[`${dep.enclave_host}:${dep.enclave_port}`];
@@ -3536,14 +3518,6 @@ function DeploymentsTab({ app, deployments, versions, enclaves, builds, token, o
                             );
                         })}
                     </div>
-                    {pastDeployments.length > PAST_DEPLOYMENTS_SHOWN && (
-                        <button
-                            onClick={() => setShowAllPast(v => !v)}
-                            className="mt-2 text-xs text-black/50 dark:text-white/50 hover:text-black dark:hover:text-white transition-colors"
-                        >
-                            {showAllPast ? 'Show fewer' : `Show all ${pastDeployments.length}`}
-                        </button>
-                    )}
                 </section>
             )}
 
