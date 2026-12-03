@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useParams, useSearchParams, useRouter } from 'next/navigation';
 import { useAuth } from '~/lib/privasys-auth';
 import { useEffect, useState, useCallback, useRef } from 'react';
-import { getApp, listBuilds, listVersions, listDeployments, listCompatibleEnclaves, deleteApp, deployDirect, stopDeployment, getAppSchema, rpcCall, configComplete, updateStoreListing, publishApp, identiconUrl, getAppMcp, updateContainerMcp, detectContainerMcp, retryBuild, createVersion, stageProfile, promoteProfile, listPending, vaultExportTarget, pendingBinding, beginVaultApproval, beginVaultApprovalV2, policyApprovalRequired, pollVaultApproval, listRegistryTags, uploadAsset, listAppCommits, uploadVersionWasm, checkWasmFile, getVersion, listCachedImages, listDeployLocations, listInstances, apiErrorCode, setAutoMigrate, getKeyApproval, addKeyApprovals, getBackupOptions, listAppBackups, getBackupPolicy, backupMonthlyGBP } from '~/lib/api';
+import { getApp, listBuilds, listVersions, listDeployments, clearDeployments, listCompatibleEnclaves, deleteApp, deployDirect, stopDeployment, getAppSchema, rpcCall, configComplete, updateStoreListing, publishApp, identiconUrl, getAppMcp, updateContainerMcp, detectContainerMcp, retryBuild, createVersion, stageProfile, promoteProfile, listPending, vaultExportTarget, pendingBinding, beginVaultApproval, beginVaultApprovalV2, policyApprovalRequired, pollVaultApproval, listRegistryTags, uploadAsset, listAppCommits, uploadVersionWasm, checkWasmFile, getVersion, listCachedImages, listDeployLocations, listInstances, apiErrorCode, setAutoMigrate, getKeyApproval, addKeyApprovals, getBackupOptions, listAppBackups, getBackupPolicy, backupMonthlyGBP } from '~/lib/api';
 
 // The IdP that runs the vault step-up approval ceremony.
 const IDP_ORIGIN = process.env.NEXT_PUBLIC_IDP_ORIGIN || 'https://privasys.id';
@@ -28,6 +28,7 @@ import { isBinaryField, acceptFor, fileToBase64, formatBytes, base64Bytes } from
 import { RtmrVerifier } from '~/components/rtmr-verifier';
 import { AttestationConnect, AttestationResultView, useAttestation } from '@privasys/attestation-view';
 import { PlaceLabel, Datacentre } from '~/components/place';
+import { useConfirm } from '~/components/confirm-dialog';
 import { BackupsTab, BACKUP_DELETION_COPY } from '~/components/backups';
 
 // An approval waiting on the owner's wallet: what the card shows.
@@ -2107,6 +2108,9 @@ function McpToolsTab({ app, hostname, token, deployed, onAppUpdate }: { app: App
     );
 }
 
+// How many past deployments show before "Show all".
+const PAST_DEPLOYMENTS_SHOWN = 5;
+
 // ------- Deployments Tab -------
 // One place for an app's lifecycle: the current running instance (Stop / Upgrade)
 // plus deploy when nothing runs. Versions are listed automatically — for a package
@@ -2133,6 +2137,10 @@ function DeploymentsTab({ app, deployments, versions, enclaves, builds, token, o
     // Strictly-live (not deploying/starting): gates the inline Configure section.
     const liveDeployment = deployments.find(d => d.status === 'active');
     const pastDeployments = deployments.filter(d => !isActiveStatus(d.status));
+    const [showAllPast, setShowAllPast] = useState(false);
+    const [clearingPast, setClearingPast] = useState(false);
+    const [clearPastError, setClearPastError] = useState<string | null>(null);
+    const confirm = useConfirm();
 
     // Compact build status (moved from the removed Overview tab): a github app's
     // ship triggers a build; surface in-progress / failed here so the user is not
@@ -3013,6 +3021,25 @@ function DeploymentsTab({ app, deployments, versions, enclaves, builds, token, o
         return null;
     }
 
+    async function handleClearPast() {
+        if (!(await confirm({
+            title: 'Clear previous deployments?',
+            body: 'This takes them off the list for everyone who can see this app. The running instance, the versions and the data of the app are not affected. Privasys keeps the record of who deployed what until the automatic clean-up.',
+            confirmLabel: 'Clear previous deployments'
+        }))) return;
+        setClearingPast(true);
+        setClearPastError(null);
+        try {
+            await clearDeployments(token, app.id);
+            setShowAllPast(false);
+            onRefresh();
+        } catch (e) {
+            setClearPastError(e instanceof Error ? e.message : 'Failed to clear the previous deployments');
+        } finally {
+            setClearingPast(false);
+        }
+    }
+
     async function handleStop(depId: string, force = false) {
         setStopping(depId);
         setError(null);
@@ -3477,9 +3504,19 @@ function DeploymentsTab({ app, deployments, versions, enclaves, builds, token, o
             {/* Previous deployments (compact) */}
             {pastDeployments.length > 0 && (
                 <section>
-                    <h2 className="text-sm font-semibold mb-3">Previous deployments</h2>
+                    <div className="flex items-center justify-between mb-3">
+                        <h2 className="text-sm font-semibold">Previous deployments</h2>
+                        <button
+                            onClick={handleClearPast}
+                            disabled={clearingPast}
+                            className="text-xs text-black/50 dark:text-white/50 hover:text-black dark:hover:text-white transition-colors disabled:opacity-50"
+                        >
+                            {clearingPast ? 'Clearing…' : 'Clear'}
+                        </button>
+                    </div>
+                    {clearPastError && <p className="mb-3 text-xs text-red-600 dark:text-red-400">{clearPastError}</p>}
                     <div className="divide-y divide-black/5 dark:divide-white/5 rounded-xl border border-black/10 dark:border-white/10">
-                        {pastDeployments.map((dep) => {
+                        {(showAllPast ? pastDeployments : pastDeployments.slice(0, PAST_DEPLOYMENTS_SHOWN)).map((dep) => {
                             const version = versionMap[dep.version_id];
                             const enclave = enclaveMap[`${dep.enclave_host}:${dep.enclave_port}`];
                             return (
@@ -3499,6 +3536,14 @@ function DeploymentsTab({ app, deployments, versions, enclaves, builds, token, o
                             );
                         })}
                     </div>
+                    {pastDeployments.length > PAST_DEPLOYMENTS_SHOWN && (
+                        <button
+                            onClick={() => setShowAllPast(v => !v)}
+                            className="mt-2 text-xs text-black/50 dark:text-white/50 hover:text-black dark:hover:text-white transition-colors"
+                        >
+                            {showAllPast ? 'Show fewer' : `Show all ${pastDeployments.length}`}
+                        </button>
+                    )}
                 </section>
             )}
 

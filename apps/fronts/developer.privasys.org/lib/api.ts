@@ -1337,6 +1337,11 @@ export function listDeployments(token: string, appId: string): Promise<AppDeploy
     return request<AppDeployment[]>(`/api/v1/apps/${encodeURIComponent(appId)}/deployments`, token);
 }
 
+/** Take the app's past deployments off its list. The control plane keeps the records. */
+export function clearDeployments(token: string, appId: string): Promise<{ cleared: number }> {
+    return request<{ cleared: number }>(`/api/v1/apps/${encodeURIComponent(appId)}/deployments`, token, { method: 'DELETE' });
+}
+
 // ---------------------------------------------------------------------------
 // Per-app team API (owners)
 // ---------------------------------------------------------------------------
