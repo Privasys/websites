@@ -28,11 +28,22 @@ const STATUS_DOT: Record<string, string> = {
 };
 
 // The sidebar dot follows the live deployment when the control plane reports
-// it: green while running, blue while starting, grey once stopped. Apps that
-// never got that far keep their build or review colour.
+// it: green while running, amber while it needs attention (frozen until it is
+// configured, or unhealthy), red when it cannot be served, blue while
+// starting, grey once stopped. Apps that never got that far keep their build
+// or review colour.
 function appDot(app: App): string {
     switch (app.deployment_status) {
-        case 'active': return 'bg-emerald-500';
+        case 'active':
+            switch (app.deployment_state) {
+                case 'awaiting_config':
+                case 'unhealthy': return 'bg-amber-500';
+                case 'failed':
+                case 'unreachable': return 'bg-red-500';
+                case 'pulling':
+                case 'missing': return 'bg-blue-500 animate-pulse';
+            }
+            return 'bg-emerald-500';
         case 'starting':
         case 'deploying': return 'bg-blue-500 animate-pulse';
         case 'none':

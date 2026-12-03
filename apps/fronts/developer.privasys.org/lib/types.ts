@@ -54,6 +54,9 @@ export interface App {
     // "starting", "deploying") or "none". `status` is the app's lifecycle and
     // does not change on a stop, so this tells a running app from a stopped one.
     deployment_status?: string;
+    // That deployment's container_state, so a frozen or unhealthy app is told
+    // from a running one.
+    deployment_state?: ContainerState;
     review_note?: string;
     reviewer_sub?: string;
     reviewed_at?: string;

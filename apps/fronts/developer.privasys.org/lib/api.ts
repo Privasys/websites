@@ -1,7 +1,7 @@
 import type { App, CreateAppRequest, DeploymentLog, BuildJob, Enclave, EnclaveApp, CreateEnclaveRequest, EnclaveMeasurements, AppVersion, AppDeployment, AttestationResult, TeeType, CachedImage, CloudProvider, CloudRegion, CloudRegionsMeta, Place, StorageRate } from './types';
 import { getApiBaseUrl } from './api-base-url';
 import { ACCOUNT_HEADER, accountHeaders } from './current-account';
-import { callApp, AppCallError, type AppManifest } from '@privasys/app-call';
+import { callApp, AppCallError, isConfigureCall, type AppManifest } from '@privasys/app-call';
 import { enclaveChannel } from './enclave-session';
 
 const API_URL = getApiBaseUrl();
@@ -438,11 +438,16 @@ const FIRST_PARTY_APP_IDS = new Set([
 ]);
 
 export async function rpcCall(token: string, appId: string, func: string, params: unknown, billingApproved?: string, onResponse?: (_status: number, _headers: Headers) => void): Promise<unknown> {
-    // An app runs code the portal does not control, so it never receives the
-    // person's control-plane token, which carries their platform roles. Until
-    // the runtime decides the payer and strips the token itself, the portal
-    // sends no token to an app that is not the platform's own, and pauses
-    // paid calls to it (the runtime needs the platform token to charge).
+    // An app runs code the portal does not control, so it must never receive
+    // the person's control-plane token, which carries their platform roles.
+    // The runtime takes that token out of a request before the app sees it
+    // (tdx-v0.2.141, wasm-v0.60.0), and the portal still sends it only where
+    // the runtime cannot do without: the configure call, which it accepts
+    // from the app's owner or an admin alone. Paid calls stay paused.
+    //
+    // GPU runtimes do so from tdx-gpu-v0.6.73. A GPU host on an older one
+    // (imperial-london-1 ran tdx-gpu-v0.6.68 on 2026-12-03) must hold no app
+    // and keep accepts_placements false until it is upgraded.
     const firstParty = FIRST_PARTY_APP_IDS.has(appId.toLowerCase());
     if (!firstParty && billingApproved) {
         throw new ApiError('Paid calls to apps from the portal are paused while the platform runtime is updated. Use the app itself, or the CLI.', 409);
@@ -453,6 +458,7 @@ export async function rpcCall(token: string, appId: string, func: string, params
     }
     try {
         const channel = await enclaveChannel(meta.host);
+        const sendToken = firstParty || isConfigureCall(meta.manifest, func);
         let hdrRec: Record<string, string> = {};
         const data = await callApp({
             channel,
@@ -461,8 +467,8 @@ export async function rpcCall(token: string, appId: string, func: string, params
             tool: func,
             params,
             manifest: meta.manifest,
-            bearer: firstParty ? token : undefined,
-            allowPlatformToken: firstParty,
+            bearer: sendToken ? token : undefined,
+            allowPlatformToken: firstParty || (sendToken && 'configure'),
             billingApproved,
             onResponse: (_s, h) => { hdrRec = h; }
         });

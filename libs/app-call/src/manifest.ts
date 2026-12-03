@@ -8,11 +8,13 @@
 /** Minimal shape of the parts of an app manifest a call needs. */
 export interface AppManifestTool {
     endpoint?: string;
+    /** 'config' marks the configure tool of a manifest without a `configure` section. */
+    role?: string;
     inputSchema?: JsonSchema;
 }
 
 export interface AppManifest {
-    configure?: AppManifestTool & { description?: string };
+    configure?: AppManifestTool & { description?: string; name?: string; function?: string };
     /** Both shapes exist in the wild: keyed by tool name, or an array of
      *  named tools (what container manifests actually store). */
     tools?: Record<string, AppManifestTool> | Array<AppManifestTool & { name: string }>;
@@ -66,13 +68,29 @@ export function acceptFor(prop: JsonSchemaProp | undefined): string {
     return prop?.['x-privasys']?.accept ?? '';
 }
 
+/** Whether `tool` names the manifest's `configure` section. */
+function namesConfigureSection(manifest: AppManifest | null | undefined, tool: string): boolean {
+    const c = manifest?.configure;
+    return !!c && (tool === 'configure' || tool === c.name || tool === c.function);
+}
+
+/**
+ * Whether a call to `tool` sets the app's configuration, which the runtime
+ * accepts only from the app's owner or an admin: the `configure` section, or
+ * in a manifest without one, the tool with the role "config".
+ */
+export function isConfigureCall(manifest: AppManifest | null | undefined, tool: string): boolean {
+    if (manifest?.configure) return namesConfigureSection(manifest, tool);
+    return toolIn(manifest, tool)?.role === 'config';
+}
+
 /**
  * Resolve a tool name to the app's HTTP path, mirroring what the mgmt proxy
  * did: the manifest's endpoint when it declares one, else `/<tool>`.
  */
 export function endpointFor(manifest: AppManifest | null | undefined, tool: string): string {
     if (manifest) {
-        if (tool === 'configure' && manifest.configure?.endpoint) return manifest.configure.endpoint;
+        if (namesConfigureSection(manifest, tool) && manifest.configure?.endpoint) return manifest.configure.endpoint;
         const t = toolIn(manifest, tool);
         if (t?.endpoint) return t.endpoint;
     }
@@ -82,7 +100,7 @@ export function endpointFor(manifest: AppManifest | null | undefined, tool: stri
 /** The input schema a tool declares, if any. */
 export function schemaFor(manifest: AppManifest | null | undefined, tool: string): JsonSchema | undefined {
     if (!manifest) return undefined;
-    if (tool === 'configure') return manifest.configure?.inputSchema;
+    if (namesConfigureSection(manifest, tool)) return manifest.configure?.inputSchema;
     return toolIn(manifest, tool)?.inputSchema;
 }
 

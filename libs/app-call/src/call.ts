@@ -46,11 +46,14 @@ export interface AppCallOptions {
      */
     bearer?: string;
     /**
-     * Allow a platform token as the bearer. Only for the platform's own
-     * first-party apps, named by the caller from a fixed list it holds, never
-     * from anything the app sends. Every other app is refused one.
+     * Allow a platform token as the bearer. `true` only for the platform's own
+     * first-party apps, named by the caller from a fixed list it holds.
+     * 'configure' for a configure call (isConfigureCall), whose token the
+     * runtime checks and removes before the request reaches the app: it goes
+     * in Authorization alone, the one header the configure gate reads. Every
+     * other call is refused one.
      */
-    allowPlatformToken?: boolean;
+    allowPlatformToken?: boolean | 'configure';
     /**
      * Literal price consent, e.g. "5000 credits". The attested runtime refuses
      * a priced call unless this matches the measured price exactly, which is
@@ -134,7 +137,7 @@ export async function callApp(opts: AppCallOptions): Promise<unknown> {
     if (bearer) {
         if (!allowPlatformToken) refusePlatformToken(bearer);
         headers['Authorization'] = `Bearer ${bearer}`;
-        headers['X-App-Auth'] = bearer;
+        if (allowPlatformToken !== 'configure') headers['X-App-Auth'] = bearer;
     }
     if (billingApproved) headers['X-Billing-Approved'] = billingApproved;
 
