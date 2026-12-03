@@ -81,7 +81,7 @@ privasys key-policy remove-holder <key-handle> --holder <holder-id>             
 
 A holder approves on one of the phones listed in their holder record, and the vaults check that approval themselves. Once a key asks for a holder, the holder also approves every change to the key's rules, so a sign-in alone can never remove them. See [Access control](/solutions/enclave-vaults/access-control#several-approvers).
 
-On the development platform, a pinned security key can approve too (Windows only for now):
+A pinned security key can approve too:
 
 ```sh
 privasys vault credential register --label "desk key"                  # prints the credential for the policy
@@ -90,7 +90,27 @@ privasys vault approve request.json --out proof.json                   # the sec
 privasys vault key rm my-vault signer --approval-proof proof.json       # the requester presents the proof
 ```
 
-The security key is registered to a relying party that no website can use. `vault approve` rebuilds the operation from the key's vaults themselves, shows it, and has the security key sign it.
+The security key is registered to a relying party that no website can use. `vault approve` rebuilds the operation from the key's vaults themselves, shows it, and has the security key sign it. On Windows the CLI uses the system's own security key prompt. On Linux and macOS (from v0.69.0) it talks to the key over USB and asks for its PIN in the terminal; these two have not been tested with a hardware key yet.
+
+## Reading a key's policy
+
+`key-policy show` (from v0.73.0) reads a key's policy from every one of its vaults, over attested connections, and changes nothing:
+
+```sh
+privasys key-policy show <key-handle>           # one row per build the key is released to
+privasys key-policy show <key-handle> --json    # the whole policy, as each vault holds it
+```
+
+Each row gives a build's measurements, the attestation servers that vouch for it, the TCB statuses it accepts and the machines it may run on. The table names the constellation it read. After a vault upgrade an older constellation can keep a key's previous copy, so the command says when the policy shown is not from the active constellation, when a constellation could not be read, and when the vaults do not all hold the same policy.
+
+To change which platform TCB statuses may unlock a key, use `tcb-policy`, with your approval in the wallet when the key's rules ask for it:
+
+```sh
+privasys key-policy tcb-policy <key-handle> --accept ConfigurationAndSWHardeningNeeded
+privasys key-policy tcb-policy <key-handle> --strict    # UpToDate and SWHardeningNeeded only
+```
+
+Check the status your own machine reports before you change it: a key stops opening on a machine whose status is not accepted.
 
 ## User secrets
 

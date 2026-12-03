@@ -93,7 +93,7 @@ With the CLI, `privasys key-policy add-holder <key-handle> --holder <holder-id>`
 
 ### Providers and security keys
 
-Available on the development platform. A key can name its own identity providers, for example a company's own tenant, each as an issuer and an audience with the claims to read, and its principals point at one of them. A provider that does not put the operation into its tokens identifies people and lets them call; its people approve with a **pinned security key**: a credential the key's policy names by its public key, registered to a relying party that no website can use. The vault checks the security key's signature over the operation text itself. See [Using the CLI](/solutions/cli/vault#several-approvers) for the commands.
+A key can name its own identity providers, for example a company's own tenant, each as an issuer and an audience with the claims to read, and its principals point at one of them. A provider that does not put the operation into its tokens identifies people and lets them call; its people approve with a **pinned security key**: a credential the key's policy names by its public key, registered to a relying party that no website can use. The vault checks the security key's signature over the operation text itself. See [Using the CLI](/solutions/cli/vault#several-approvers) for the commands.
 
 ## Attestation profiles
 
@@ -114,9 +114,11 @@ A policy usually lists several measurements or profiles (for example, the versio
 
 When the app that uses a key is rebuilt, its measurement changes, and the new build has no access to the key until someone allowed to promote it approves. The new measurement waits in a **pending** slot:
 
-1. **Stage.** The owner, a manager, or the platform stages the new profile (up to 16 pending per key). Staging grants nothing.
+1. **Stage.** The owner, a manager, or the platform stages the new profile (up to 16 pending per key). Staging grants nothing. The new profile keeps the attestation servers and the TCB statuses of one of the builds the key already accepts, and the vault refuses any other.
 2. **Promote.** A caller allowed `PromoteProfile` by the policy approves it, typically with a step-up. The profile joins the key's TEE principals and the policy version increases. A promotion only adds: `required_oids` can be added or strengthened, never dropped.
 3. **Revoke.** A pending profile can be withdrawn by whoever the policy's mutability allows; the platform cannot revoke.
+
+So a promotion answers one question: which code may use the key. Who attests that code, and which platform TCB statuses are accepted, are part of the key's rules. Changing them is a rule change (`UpdatePolicy`), where the approval covers the whole new policy. A key that accepts no build yet also takes its first one as a rule change.
 
 A key can opt in to `auto_migrate_to_next_attestation_profile`. Only then, and only for a profile the platform staged whose change is to the runtime alone (same required OIDs, attestation servers, TCB policy and TEE family), is the promotion automatic. Only the owner can turn this on or off. Retiring an old measurement once the new one runs is a separate step.
 

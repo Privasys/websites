@@ -206,7 +206,9 @@ The `pending-profile` lifecycle implements that invariant.
    2. The owner uses the SDK (or a portal that drives the SDK)
       to call StagePendingProfile(handle, profile_v_n_plus_1).
 
-      Each vault in the constellation stores the profile in its
+      Each vault in the constellation checks that the profile
+      keeps the attestation servers and TCB statuses of a build
+      the key already accepts, then stores it in its
       pending-profile slot. The key's TEE principals are
       unchanged. v(N+1) cannot yet read the key.
 
