@@ -3,6 +3,7 @@
 import { useAuth, hasAdminRole } from '~/lib/privasys-auth';
 import { useEffect, useMemo, useState, useCallback } from 'react';
 import { adminListUsers, adminDeleteUser, adminGrantUserCredits, type AdminUser } from '~/lib/api';
+import { managesRole, platformAudience } from '~/lib/api-base-url';
 import { useConfirm } from '~/components/confirm-dialog';
 
 // Ledger unit: 1,000,000 credits = £1 (matches the included monthly allowance).
@@ -12,11 +13,7 @@ interface UserRow extends AdminUser {
     roles: string[];
 }
 
-const AVAILABLE_ROLES = [
-    'privasys-platform:admin',
-    'privasys-platform:manager',
-    'privasys-platform:monitoring',
-];
+const AVAILABLE_ROLES = ['admin', 'manager', 'monitoring'].map((r) => `${platformAudience()}:${r}`);
 
 const PAGE_SIZE = 100;
 
@@ -281,14 +278,16 @@ export default function AdminUsersPage() {
                                                     key={role}
                                                     className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[11px] font-medium rounded-full bg-indigo-50 dark:bg-indigo-900/20 text-indigo-700 dark:text-indigo-300"
                                                 >
-                                                    {role.replace('privasys-platform:', '')}
-                                                    <button
-                                                        onClick={() => handleRevoke(user.sub, role)}
-                                                        className="ml-0.5 text-indigo-400 hover:text-red-500 transition-colors"
-                                                        title={`Revoke ${role}`}
-                                                    >
-                                                        ×
-                                                    </button>
+                                                    {role.replace(`${platformAudience()}:`, '')}
+                                                    {managesRole(role) && (
+                                                        <button
+                                                            onClick={() => handleRevoke(user.sub, role)}
+                                                            className="ml-0.5 text-indigo-400 hover:text-red-500 transition-colors"
+                                                            title={`Revoke ${role}`}
+                                                        >
+                                                            ×
+                                                        </button>
+                                                    )}
                                                 </span>
                                             ))}
                                         </div>

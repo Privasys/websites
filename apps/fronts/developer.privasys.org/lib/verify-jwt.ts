@@ -1,29 +1,47 @@
-import { NextRequest } from 'next/server';
+import type { NextRequest } from 'next/server';
+import { platformAudience } from './api-base-url';
 
 const IDP_ISSUER = process.env.AUTH_PRIVASYS_ISSUER || 'https://privasys.id';
 
-// JWKS cache (refreshed every hour).
-let jwksCache: { keys: JsonWebKey[]; fetchedAt: number } | null = null;
+type Jwk = JsonWebKey & { kid?: string };
+
+// The key set is kept for an hour. A token signed by a key it does not hold
+// reloads it, at most once every 10 seconds, so a new key works at once and a
+// made-up kid cannot make the portal flood the identity provider.
+const JWKS_TTL_MS = 3600_000;
+const JWKS_RELOAD_MS = 10_000;
+let jwksCache: { keys: Jwk[]; fetchedAt: number } | null = null;
+let jwksTriedAt = 0;
+let jwksLoading: Promise<Jwk[]> | null = null;
 
 interface JwtClaims {
     sub: string;
     iss: string;
-    aud: string;
+    aud: string | string[];
     exp: number;
+    typ: string;
     roles?: string[];
     email?: string;
     name?: string;
 }
 
-async function getJwks(): Promise<JsonWebKey[]> {
-    if (jwksCache && Date.now() - jwksCache.fetchedAt < 3600_000) {
-        return jwksCache.keys;
-    }
-    const res = await fetch(`${IDP_ISSUER}/jwks`);
-    if (!res.ok) throw new Error(`JWKS fetch failed: ${res.status}`);
-    const data = await res.json();
-    jwksCache = { keys: data.keys, fetchedAt: Date.now() };
-    return data.keys;
+function loadJwks(): Promise<Jwk[]> {
+    jwksLoading ??= (async () => {
+        jwksTriedAt = Date.now();
+        const res = await fetch(`${IDP_ISSUER}/jwks`, { cache: 'no-store', signal: AbortSignal.timeout(10_000) });
+        if (!res.ok) throw new Error(`JWKS fetch failed: ${res.status}`);
+        const { keys } = await res.json() as { keys: Jwk[] };
+        jwksCache = { keys, fetchedAt: Date.now() };
+        return keys;
+    })().finally(() => { jwksLoading = null; });
+    return jwksLoading;
+}
+
+async function findKey(kid: string): Promise<Jwk | undefined> {
+    const fresh = jwksCache && Date.now() - jwksCache.fetchedAt < JWKS_TTL_MS;
+    const held = (fresh && jwksCache ? jwksCache.keys : await loadJwks()).find((k) => k.kid === kid);
+    if (held || (!jwksLoading && Date.now() - jwksTriedAt < JWKS_RELOAD_MS)) return held;
+    return (await loadJwks()).find((k) => k.kid === kid);
 }
 
 async function importKey(jwk: JsonWebKey): Promise<CryptoKey> {
@@ -46,8 +64,11 @@ function base64urlDecode(str: string): Uint8Array {
 }
 
 /**
- * Verify a JWT from the Authorization header against the IdP's JWKS.
- * Returns the decoded claims on success, or null on failure.
+ * Verify the platform access token in the Authorization header: signed by the
+ * identity provider, for this environment's platform audience, and not
+ * expired. The identity provider signs other statements with the same key;
+ * they carry another JOSE `typ` or no "at+jwt" claim, and are refused.
+ * Returns the claims, or null when anything does not hold.
  */
 export async function verifyJwt(req: NextRequest): Promise<JwtClaims | null> {
     const authHeader = req.headers.get('authorization');
@@ -58,12 +79,11 @@ export async function verifyJwt(req: NextRequest): Promise<JwtClaims | null> {
     if (parts.length !== 3) return null;
 
     try {
-        // Decode header to find kid.
         const header = JSON.parse(new TextDecoder().decode(base64urlDecode(parts[0])));
-        const keys = await getJwks();
-        const jwk = header.kid
-            ? keys.find((k: any) => k.kid === header.kid)
-            : keys[0];
+        if (header.alg !== 'ES256') return null;
+        if (header.typ !== undefined && header.typ !== 'JWT') return null;
+        if (typeof header.kid !== 'string' || !header.kid) return null;
+        const jwk = await findKey(header.kid);
         if (!jwk) return null;
 
         // Verify ES256 signature.
@@ -80,9 +100,10 @@ export async function verifyJwt(req: NextRequest): Promise<JwtClaims | null> {
         );
         if (!valid) return null;
 
-        // Decode and validate claims.
         const claims: JwtClaims = JSON.parse(new TextDecoder().decode(base64urlDecode(parts[1])));
-        if (claims.exp && claims.exp < Math.floor(Date.now() / 1000)) return null;
+        if (claims.iss !== IDP_ISSUER || claims.typ !== 'at+jwt') return null;
+        if (![claims.aud].flat().includes(platformAudience())) return null;
+        if (typeof claims.exp !== 'number' || claims.exp <= Date.now() / 1000) return null;
 
         return claims;
     } catch {

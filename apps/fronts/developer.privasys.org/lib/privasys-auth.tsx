@@ -66,19 +66,14 @@ export function useRetryWithRenewal(): { attempt: number; retry: () => void } {
 // ---------------------------------------------------------------------------
 // Role helpers
 // ---------------------------------------------------------------------------
-// Accept both the short-form role names (e.g. `platform:admin`, issued by
-// privasys.id) and the legacy `privasys-platform:admin` aliases used by
-// older clients so sessions established against either form keep working.
-
 // The test environment's roles carry its own audience, privasys-platform-test,
 // and count only on the test portal.
 const TEST = isTestPortal();
 const ADMIN_ROLES = new Set([
-    'platform:admin', 'privasys-platform:admin',
+    'privasys-platform:admin',
     ...(TEST ? ['privasys-platform-test:admin'] : [])
 ]);
 const MANAGER_ROLES = new Set([
-    'platform:admin', 'platform:manager',
     'privasys-platform:admin', 'privasys-platform:manager',
     ...(TEST ? ['privasys-platform-test:admin', 'privasys-platform-test:manager'] : [])
 ]);

@@ -28,6 +28,20 @@ export function platformSignIn(): { clientId: string; audience?: string } {
         : { clientId: 'privasys-platform' };
 }
 
+/** The audience a platform token for this environment carries. Its roles are named `<audience>:<role>`. */
+export function platformAudience(): string {
+    return isTestPortal() ? TEST_PLATFORM_AUDIENCE : 'privasys-platform';
+}
+
+/**
+ * Whether this portal may grant or revoke `role`. Both portals share one
+ * identity provider, so the test portal changes only the test platform's
+ * roles, and production's changes every role but those.
+ */
+export function managesRole(role: string): boolean {
+    return isTestPortal() === role.startsWith(`${TEST_PLATFORM_AUDIENCE}:`);
+}
+
 export function getApiBaseUrl(): string {
     const configured = process.env.NEXT_PUBLIC_API_URL?.trim();
     if (configured) return configured;
