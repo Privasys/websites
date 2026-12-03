@@ -252,26 +252,6 @@ export function ApiTestingTab({ connection, fido2, fido2Actions }: { connection:
                 throw err instanceof Error ? err : new Error('the channel to the app could not be established');
             }
             const ms = Math.round(performance.now() - start);
-            // Detect a dead app session in a 200 response. Three shapes:
-            // the enclave's original "session token expired", its clearer
-            // "app session token invalid or expired" (wasm-v0.42+), and the
-            // legacy JSON-parse noise a pre-v0.42 enclave emits when a stale
-            // restored session token falls through to its JWT parser (seen
-            // after an enclave restart/measurement rotation wiped sessions).
-            const deadSession = Boolean(data && data.status === 'error' && typeof data.message === 'string' && (
-                data.message.includes('session token expired') ||
-                data.message.includes('session token invalid or expired') ||
-                (data.message.includes('app auth failed') && data.message.includes('JWT header JSON'))
-            ));
-            if (deadSession) {
-                fido2Actions.expireLocally();
-                setAuthNeeded(true);
-                setElapsed(ms);
-                setError('Session expired. Please sign in again.');
-                setResponseStatus('error');
-                pushHistory({ func: fn.name, params: { ...paramValues }, response: 'Session expired. Please sign in again.', status: 'error', elapsed: ms, timestamp: new Date() });
-                return;
-            }
             // Auth-gated (or caller-priced) function called without a valid
             // session — surface the inline sign-in instead of a dead end.
             const needsAuth = Boolean(data && data.status === 'error' && typeof data.message === 'string' && data.message.includes('authentication required'));
@@ -298,7 +278,7 @@ export function ApiTestingTab({ connection, fido2, fido2Actions }: { connection:
         } finally {
             setSending(false);
         }
-    }, [getSelectedFunction, sending, token, appName, base, paramValues, fido2Actions, fido2.status, connection]);
+    }, [getSelectedFunction, sending, token, appName, base, paramValues, fido2.status, connection]);
 
     // Ctrl/Cmd+Enter to send.
     useEffect(() => {

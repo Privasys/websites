@@ -22,6 +22,12 @@ export const DEFAULT_BROKER_URL = 'wss://relay.privasys.org/relay';
 export const FIDO2_TIMEOUT = 120000;
 export const DEFAULT_ATTESTATION_SERVER = 'https://as.privasys.org';
 
+/** Whether `url` is the Privasys attestation server: the only one that gets a
+ *  token made from the person's sign-in. Another one needs a token of its own. */
+export function isPrivasysAttestationServer(url: string): boolean {
+    return stripTrailingSlash(url.trim().toLowerCase()) === DEFAULT_ATTESTATION_SERVER;
+}
+
 // The resolved, ready-to-use connection the connected view runs against.
 export interface ConnectionConfig {
     appName: string;

@@ -6,7 +6,7 @@
 
 import { useCallback, useRef, useState } from 'react';
 import { AttestationConnect, AttestationResultView, useAttestation } from '@privasys/attestation-view';
-import type { ConnectionConfig } from '~/lib/config';
+import { isPrivasysAttestationServer, type ConnectionConfig } from '~/lib/config';
 import { mintAudienceToken, mintAudienceTokenSilent } from '~/lib/explorer-auth';
 
 export function AttestationTab({ connection }: { connection: ConnectionConfig }) {
@@ -15,7 +15,10 @@ export function AttestationTab({ connection }: { connection: ConnectionConfig })
 
     // The attestation-server bearer token. Seeded from the connect screen; the
     // thunk tops it up silently from an existing Privasys.id session, and
-    // "Get token & verify" mints one interactively.
+    // "Get token & verify" mints one interactively. Both only for the Privasys
+    // attestation server: a link can name another one, which gets no token of
+    // the person's.
+    const canMint = isPrivasysAttestationServer(connection.attestationServerUrl);
     const tokenRef = useRef(connection.attestationServerToken);
     const [minting, setMinting] = useState(false);
 
@@ -25,11 +28,11 @@ export function AttestationTab({ connection }: { connection: ConnectionConfig })
     // verify 401s and we surface a clear warning + "Get token & verify" (below)
     // instead of silently skipping verification.
     const verifyQuoteToken = useCallback(async () => {
-        if (tokenRef.current) return tokenRef.current;
+        if (tokenRef.current || !canMint) return tokenRef.current;
         const t = await mintAudienceTokenSilent('attestation-server');
         if (t) tokenRef.current = t;
         return tokenRef.current;
-    }, []);
+    }, [canMint]);
 
     const [state, actions] = useAttestation({
         attestUrl,
@@ -85,17 +88,20 @@ export function AttestationTab({ connection }: { connection: ConnectionConfig })
                         <p>
                             <strong className='font-semibold'>Server verification pending.</strong>{' '}
                             The certificate, measurements and challenge freshness above are verified locally in your
-                            browser. Checking the quote&rsquo;s signature and certificate chain against the Privasys
-                            attestation server needs a signed-in session &mdash; sign in and we&rsquo;ll run it.
+                            browser. {canMint
+                                ? <>Checking the quote&rsquo;s signature and certificate chain against the Privasys attestation server needs a signed-in session: sign in and we&rsquo;ll run it.</>
+                                : <>The attestation server you chose needs a token of its own: disconnect and enter it on the connect screen.</>}
                         </p>
-                        <button
-                            type='button'
-                            onClick={() => void getTokenAndVerify()}
-                            disabled={minting}
-                            className='shrink-0 rounded-lg bg-black text-white dark:bg-white dark:text-black px-3 py-1.5 text-sm font-semibold hover:opacity-90 disabled:opacity-50'
-                        >
-                            {minting ? 'Signing in…' : 'Get token & verify'}
-                        </button>
+                        {canMint && (
+                            <button
+                                type='button'
+                                onClick={() => void getTokenAndVerify()}
+                                disabled={minting}
+                                className='shrink-0 rounded-lg bg-black text-white dark:bg-white dark:text-black px-3 py-1.5 text-sm font-semibold hover:opacity-90 disabled:opacity-50'
+                            >
+                                {minting ? 'Signing in…' : 'Get token & verify'}
+                            </button>
+                        )}
                     </div>
                 </div>
             )}

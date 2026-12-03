@@ -10,6 +10,7 @@ import {
     ENV_CONFIG,
     DEFAULT_BROKER_URL,
     DEFAULT_ATTESTATION_SERVER,
+    isPrivasysAttestationServer,
     resolveConnection,
     type ConnectFormValues,
     type ConnectionConfig,
@@ -41,8 +42,9 @@ export function ConnectScreen({ onConnect }: { onConnect: (_c: ConnectionConfig)
     const set = <K extends keyof ConnectFormValues>(key: K, value: ConnectFormValues[K]) =>
         setForm((f) => ({ ...f, [key]: value }));
 
-    // Pre-fill from URL params (?name/app/base/url/as/broker/env). Read on the
-    // client only — the page is statically pre-rendered.
+    // Pre-fill from URL params (?name/app/base/url/as/env). Read on the client
+    // only — the page is statically pre-rendered. The wallet relay is not one
+    // of them: a link never chooses what the person's sign-in goes through.
     useEffect(() => {
         const p = new URLSearchParams(window.location.search);
         setForm((f) => {
@@ -52,7 +54,6 @@ export function ConnectScreen({ onConnect }: { onConnect: (_c: ConnectionConfig)
             if (p.get('base')) next.baseUrl = p.get('base') as string;
             if (p.get('url')) next.endpointUrl = p.get('url') as string;
             if (p.get('as')) next.attestationServerUrl = p.get('as') as string;
-            if (p.get('broker')) next.brokerUrl = p.get('broker') as string;
             const env = p.get('env');
             if (env === 'production' || env === 'development') {
                 next.env = env;
@@ -86,8 +87,7 @@ export function ConnectScreen({ onConnect }: { onConnect: (_c: ConnectionConfig)
     // "Get Token" only works against as.privasys.org (or the empty default),
     // which trusts the Privasys.id issuer; self-hosted servers need a manual
     // token.
-    const asNorm = form.attestationServerUrl.trim().toLowerCase().replace(/\/+$/, '');
-    const tokenBtnEnabled = (asNorm === 'https://as.privasys.org' || asNorm === '') && !tokenBusy;
+    const tokenBtnEnabled = (!form.attestationServerUrl.trim() || isPrivasysAttestationServer(form.attestationServerUrl)) && !tokenBusy;
 
     const handleGetToken = async () => {
         setTokenBusy(true);

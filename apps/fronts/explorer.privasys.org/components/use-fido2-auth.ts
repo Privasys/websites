@@ -32,8 +32,6 @@ export interface Fido2Actions {
     signInInto: (_container: HTMLElement) => void;
     signOut: () => void;
     retry: () => void;
-    /** Sign out after an app reported the session dead. */
-    expireLocally: () => void;
 }
 
 const INITIAL: Fido2State = {
@@ -91,5 +89,5 @@ export function useFido2Auth(connection: ConnectionConfig | null): [Fido2State, 
         setState((s) => ({ ...s, status: 'idle', error: '', sessionChecked: true, signingIn: false }));
     }, []);
 
-    return [state, { signInInto, signOut, retry, expireLocally: signOut }];
+    return [state, { signInInto, signOut, retry }];
 }

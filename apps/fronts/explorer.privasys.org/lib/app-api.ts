@@ -1,13 +1,9 @@
 // Minimal fetch wrapper for the management-service app API used by the
-// API Testing tab (schema discovery + RPC invocation). Ported from the legacy
-// explorer.js apiFetch: the FIDO2 session token, when present, is sent as
-// `X-App-Auth` (the public /call path); otherwise the request is unauthenticated
-// (the JWT-gated /rpc path, exercised only when a management token is supplied).
+// API Testing tab (schema discovery). It sends no token.
 
 export interface AppFetchOptions {
     method?: string;
     body?: string;
-    sessionToken?: string;
     headers?: Record<string, string>;
     /** Called with the HTTP status and response headers before the body is
      *  parsed — lets the API Testing tab surface X-Billing-* and friends. */
@@ -17,7 +13,6 @@ export interface AppFetchOptions {
 export async function appFetch<T = unknown>(baseUrl: string, path: string, opts: AppFetchOptions = {}): Promise<T | null> {
     const url = baseUrl.replace(/\/+$/, '') + path;
     const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (opts.sessionToken) headers['X-App-Auth'] = opts.sessionToken;
     if (opts.headers) Object.assign(headers, opts.headers);
     const res = await fetch(url, { method: opts.method, body: opts.body, headers });
     opts.onResponse?.(res.status, res.headers);
