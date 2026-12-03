@@ -8,7 +8,7 @@
 // request names the account from the first one. Switching remounts the
 // page under the new account rather than reloading the browser.
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { useAuth, hasManagerRole } from '~/lib/privasys-auth';
@@ -48,6 +48,7 @@ export function AccountProvider({ children }: { children: ReactNode }) {
     const [accounts, setAccounts] = useState<AccountWithRole[] | null>(null);
     const [current, setCurrent] = useState<string>('');
     const [failed, setFailed] = useState(false);
+    const settled = useRef(false);
 
     useEffect(() => {
         if (!session?.accessToken) return;
@@ -59,24 +60,27 @@ export function AccountProvider({ children }: { children: ReactNode }) {
                     ?? list.find((a) => a.kind !== 'org') ?? list[0];
                 let id = stored && list.some((a) => a.id === stored) ? stored : personal?.id ?? '';
                 if (stored === MANAGEMENT && canManage) id = MANAGEMENT;
-                // An admin page opened directly is Management's.
-                if (canManage && window.location.pathname.startsWith('/dashboard/admin')) id = MANAGEMENT;
-                setCurrentAccountId(id || null);
+                // An admin page opened directly is Management's. Only at the first
+                // load: after that, a switch may still be leaving one.
+                if (canManage && !settled.current && window.location.pathname.startsWith('/dashboard/admin')) id = MANAGEMENT;
+                // Only a change: this also runs when the session renews, and a tab
+                // in the background must not become the browser's last choice.
+                if (id !== (stored ?? '')) setCurrentAccountId(id || null);
+                settled.current = true;
                 setAccounts(list);
                 setCurrent(id);
             })
             .catch(() => setFailed(true));
     }, [session?.accessToken, canManage]);
 
-    // Leaving Management for an account page, or the reverse, by a link.
+    // Arriving on an admin page by a link enters Management. Not on a change of
+    // account: a switch out of Management starts on the admin page it leaves.
+    const ready = accounts !== null;
     useEffect(() => {
-        if (!accounts || !canManage) return;
-        const onAdmin = pathname.startsWith('/dashboard/admin');
-        if (onAdmin && current !== MANAGEMENT) {
-            setCurrentAccountId(MANAGEMENT);
-            setCurrent(MANAGEMENT);
-        }
-    }, [pathname, accounts, canManage, current]);
+        if (!ready || !canManage || !pathname.startsWith('/dashboard/admin')) return;
+        setCurrentAccountId(MANAGEMENT);
+        setCurrent(MANAGEMENT);
+    }, [pathname, ready, canManage]);
 
     const switchTo = useCallback((id: string) => {
         if (id === current) return;
