@@ -132,6 +132,9 @@ export function PrivasysAuthProvider({ children }: { children: ReactNode }) {
     // "session expired" banner rather than a fresh gate.
     const signedIn = useRef(false);
     const signingOut = useRef(false);
+    // Whether an API refused the session's token. The frame may still hold it
+    // until it expires, and connect() would hand back the same one.
+    const refused = useRef(false);
 
     // The frame reports the stored session first, then every renewal,
     // sign-in, sign-out and expiry, from any tab of the portal.
@@ -154,7 +157,11 @@ export function PrivasysAuthProvider({ children }: { children: ReactNode }) {
     }, []);
 
     const signIn = useCallback(async () => {
+        // A renewal brings a new token, or removes a session that was ended,
+        // and connect() then runs the gate.
+        if (refused.current) await portalAuth().renew().catch(() => undefined);
         const s = await portalAuth().connect();
+        refused.current = false;
         signedIn.current = true;
         setSession(sessionFromToken(s.token));
         setSessionCookie(s.token);
@@ -179,6 +186,7 @@ export function PrivasysAuthProvider({ children }: { children: ReactNode }) {
     // Listen for auth:expired from api.ts (401 responses).
     useEffect(() => {
         const handler = () => {
+            refused.current = true;
             setExpired(true);
             setSession(null);
             clearSessionCookie();
