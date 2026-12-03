@@ -80,11 +80,20 @@ Each platform has its own **audience**, and the CLI asks the issuer for tokens a
 | Production | `privasys-platform` | `privasys-platform:app:<id>:owner`, `privasys-platform:admin`, ... |
 | Test / dev (`--test`) | `privasys-platform-test` | `privasys-platform-test:app:<id>:owner`, `privasys-platform-test:admin`, ... |
 
-The CLI picks the audience from the endpoint: the test endpoint gets the test audience, every other endpoint gets the production one. Your test roles and production roles therefore stay apart, and a test token only opens the test platform. The CLI keeps a cached token for each audience, so moving between `--test` and production needs no new sign-in. `privasys auth whoami --test` shows the test token's audience and roles.
+The CLI picks the audience from the endpoint: the test platform gets the test audience and production gets the production one, whatever is configured. Your test roles and production roles therefore stay apart, and a test token only opens the test platform. The CLI keeps a cached token for each audience, so moving between `--test` and production needs no new sign-in. `privasys auth whoami --test` shows the test token's audience and roles.
 
 The vaults follow the same split. Each vault constellation accepts one audience, fixed when its vaults first boot: production vaults accept `privasys-platform`, and the test platform's vaults accept `privasys-platform-test`. The platform reports each constellation's audience, and the CLI asks for a token of that audience for every vault call, so each vault gets a token for the audience it accepts, and a test token never opens a production vault.
 
-A custom environment with its own audience names it in the configuration (`audience`) or in `PRIVASYS_AUDIENCE`.
+A custom environment must have its audience named: the CLI does not guess, so a mistyped address never receives a token for production. Save it with the endpoint, in this order, or name it for one command:
+
+```sh
+privasys config set endpoint https://api.example.com
+privasys config set audience example-platform
+
+PRIVASYS_AUDIENCE=example-platform privasys apps list --endpoint https://api.example.com
+```
+
+The saved audience goes with the saved endpoint: choosing another server for one command does not take it along. The address must be https (http only on localhost). Before CLI v0.74.0, a custom environment without an audience received a production token.
 
 ## Configuration
 
