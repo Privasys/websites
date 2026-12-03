@@ -108,7 +108,7 @@ privasys config list
 | Key | Meaning |
 | --- | --- |
 | `endpoint` | platform API base URL |
-| `issuer` | identity provider issuer URL |
+| `issuer` | identity provider issuer URL (https, or http on localhost) |
 | `account` | account id to act on |
 | `audience` | platform audience to request tokens for, for a custom environment with its own audience. Leave it unset otherwise: the two Privasys platforms each have their own, and from CLI v0.72.0 this setting cannot change it. `privasys config get audience` shows the one for the configured endpoint. |
 | `format` | output format: `table`, `json` or `yaml` |
