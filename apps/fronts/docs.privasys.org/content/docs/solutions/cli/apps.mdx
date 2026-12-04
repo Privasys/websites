@@ -155,6 +155,16 @@ On a key whose vaults require your approval for every change, these commands ask
 
 This needs CLI v0.59.0 or later ([update the CLI](/solutions/cli/install#update)). An AI agent using the [MCP tools](/solutions/cli/agents) cannot give these approvals: it asks you to run the command yourself.
 
+An app with [its own domains in direct mode](/solutions/platform/developer-platform/custom-domains) gets its certificates under an account derived from its key. `apps rotate-key`, `apps key rotate` and `apps migrate-constellation` change the key, so from its next restart the app has a new account. Where a CAA record pins the account (`accounturi`), update it then: `apps domains list` shows the new record shortly after the restart, and the current certificate works until it expires.
+
+These commands show you the domains and ask before they change anything. `--yes` does not answer that question. To accept without a prompt, name every domain:
+
+```sh
+privasys apps rotate-key my-app --yes --accept-new-certificate-account app.example.com,www.example.com
+```
+
+This needs CLI v0.75.0 or later. The MCP tools cannot accept it for you.
+
 ## Backups
 
 [Backups](/solutions/platform/developer-platform/backups/) are for apps created with `--storage --key-provider byok`: the enclave encrypts every restore point under an app key that you create and keep.

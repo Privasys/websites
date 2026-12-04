@@ -42,6 +42,7 @@ Exit codes are stable so scripts and agents can branch on the failure class:
 | `1` | `error` | any other error |
 | `1` | `usage` | the command line cannot run as written: an unknown command, flag or format |
 | `1` | `attestation_refused` | a refused attestation check (`apps attest`, `apps call`, `apps logs`): the enclave did not prove what the CLI pinned, and nothing was sent |
+| `1` | `new_certificate_account` | a key change for an app with its own domains, not made because the new certificate account was not accepted ([the key lifecycle](/solutions/cli/apps)) |
 | `3` | `not_authenticated` | you are not signed in, or the platform did not accept your sign-in |
 | `4` | `not_authorized` | your account cannot do this |
 | `5` | `not_found` | nothing has that name or id |
