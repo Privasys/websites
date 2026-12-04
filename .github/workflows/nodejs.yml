@@ -35,21 +35,6 @@ jobs:
           node-version: ${{ matrix.node-version }}
           cache: yarn
 
-      - name: Disable TCP/UDP Offloading
-        shell: bash
-        run: |
-          if [ "$RUNNER_OS" == "Linux" ]; then
-            sudo ethtool -K eth0 tx off rx off
-            exit 0
-          elif [ "$RUNNER_OS" == "macOS" ]; then
-            sudo sysctl -w net.link.generic.system.hwcksum_tx=0
-            sudo sysctl -w net.link.generic.system.hwcksum_rx=0
-            exit 0
-          else
-            echo "$RUNNER_OS not supported"
-            exit 0
-          fi
-
       - name: Install repo dependencies
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -92,21 +77,6 @@ jobs:
         with:
           node-version: ${{ matrix.node-version }}
           cache: yarn
-
-      - name: Disable TCP/UDP Offloading
-        shell: bash
-        run: |
-          if [ "$RUNNER_OS" == "Linux" ]; then
-            sudo ethtool -K eth0 tx off rx off
-            exit 0
-          elif [ "$RUNNER_OS" == "macOS" ]; then
-            sudo sysctl -w net.link.generic.system.hwcksum_tx=0
-            sudo sysctl -w net.link.generic.system.hwcksum_rx=0
-            exit 0
-          else
-            echo "$RUNNER_OS not supported"
-            exit 0
-          fi
 
       - name: Install repo dependencies
         env:
