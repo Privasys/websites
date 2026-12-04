@@ -1,4 +1,8 @@
-name: Deploy Developer Portal to OVH
+name: Deploy the developer portal
+
+# Publishes the portal as an attested release (release-front.yml). The web host
+# fetches and verifies it by itself, then this run checks the live site.
+# Production runs from the tag developer-portal-v<version>.
 
 on:
   workflow_dispatch:
@@ -15,11 +19,6 @@ on:
         description: 'Version (e.g. 0.2.0). Blank = derive from the latest developer-portal-v* git tag.'
         required: false
         default: ''
-      old_server:
-        description: 'Also deploy over SSH. Off: only publish the release.'
-        required: false
-        type: boolean
-        default: true
 
 concurrency:
   group: deploy-developer-portal-${{ github.event.inputs.environment }}
@@ -40,174 +39,30 @@ jobs:
       version_tag: ${{ inputs.version_tag }}
       api_url: ${{ inputs.environment == 'prod' && 'https://api.developer.privasys.org' || 'https://api.developer.test.privasys.org' }}
 
-  deploy:
-    name: Deploy (${{ github.event.inputs.environment }})
-    if: inputs.old_server
+  check:
+    name: Check (${{ inputs.environment }})
+    needs: release
     runs-on: ubuntu-latest
-    timeout-minutes: 25
-
+    timeout-minutes: 15
+    permissions: {}
     env:
-      NEXT_TELEMETRY_DISABLED: 1
-      AWS_ACCESS_KEY_ID: ${{ secrets.NX_CACHE_AWS_ACCESS_KEY_ID }}
-      AWS_SECRET_ACCESS_KEY: ${{ secrets.NX_CACHE_AWS_SECRET_ACCESS_KEY }}
-
+      SITE: ${{ inputs.environment == 'prod' && 'developer.privasys.org' || 'developer.test.privasys.org' }}
     steps:
-      - uses: actions/checkout@v6
-        with:
-          fetch-depth: 0   # full history + tags so we can derive the version
-
-      - name: Resolve target config
-        id: target
+      - name: Wait until it is served
         run: |
           set -euo pipefail
-          ENV='${{ github.event.inputs.environment }}'
-          if [[ "$ENV" == 'prod' ]]; then
-            echo "container=developer-portal-prod" >> "$GITHUB_OUTPUT"
-            echo "host_port=3000"                  >> "$GITHUB_OUTPUT"
-            echo "env_file=~/developer-portal.env" >> "$GITHUB_OUTPUT"
-            echo "api_url=https://api.developer.privasys.org" >> "$GITHUB_OUTPUT"
-          else
-            echo "container=developer-portal"               >> "$GITHUB_OUTPUT"
-            echo "host_port=3001"                           >> "$GITHUB_OUTPUT"
-            echo "env_file=~/developer-portal-test.env"     >> "$GITHUB_OUTPUT"
-            echo "api_url=https://api.developer.test.privasys.org" >> "$GITHUB_OUTPUT"
-          fi
-          echo "tag=$(date -u +%Y%m%d-%H%M%S)-${ENV}-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          # The web host looks for a new release every two minutes.
+          for _ in $(seq 1 40); do
+            NOW=$(curl -sS "https://$SITE/front.json" | sed -n 's/.*"commit": "\([0-9a-f]*\)".*/\1/p' || true)
+            [[ "$NOW" == "$GITHUB_SHA" ]] && { echo "served: $NOW"; exit 0; }
+            sleep 10
+          done
+          echo "still served: $NOW"; exit 1
 
-      - name: Use Node.js 24
-        uses: actions/setup-node@v6
-        with:
-          node-version: 24.x
-          cache: yarn
-
-      - name: Install dependencies
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: yarn install --network-timeout 1000000 --immutable
-
-      - name: Build portal
+      - name: Smoke test (page and one script)
         run: |
           set -euo pipefail
-          # Derive the version (input wins, else the latest developer-portal-v* tag)
-          # and stamp the real commit so the UI footer truth-tells what is deployed.
-          VERSION='${{ github.event.inputs.version_tag }}'
-          if [[ -z "$VERSION" ]]; then
-            VERSION="$(git describe --tags --match 'developer-portal-v*' --abbrev=0 2>/dev/null | sed 's/^developer-portal-v//')"
-          fi
-          [[ -z "$VERSION" ]] && VERSION='0.0.0'
-          echo "Stamping portal build: v${VERSION} ($(git rev-parse --short HEAD))"
-          echo "NEXT_PUBLIC_API_URL=${{ steps.target.outputs.api_url }}" > apps/fronts/developer.privasys.org/.env.local
-          # next.config.mjs maps process.env.APP_VERSION -> NEXT_PUBLIC_APP_VERSION,
-          # and derives NEXT_PUBLIC_GIT_SHA from `git rev-parse --short HEAD` itself
-          # (hence fetch-depth: 0 above).
-          export APP_VERSION="${VERSION}"
-          npx nx reset
-          npx nx build developer.privasys.org --skip-nx-cache
-
-      - name: Assemble build context
-        run: |
-          set -euo pipefail
-          DIST=dist/apps/fronts/developer.privasys.org/.next
-          APP=apps/fronts/developer.privasys.org
-          rm -rf /tmp/portal-build
-          mkdir -p /tmp/portal-build
-          cp -r "$DIST/standalone" /tmp/portal-build/standalone
-          cp -r "$DIST/static"     /tmp/portal-build/static
-          cp -r "$APP/public"      /tmp/portal-build/public
-          cp    "$APP/Dockerfile"  /tmp/portal-build/Dockerfile
-
-      - name: Configure SSH
-        env:
-          OVH_SSH_KEY: ${{ secrets.OVH_SSH_KEY }}
-        run: |
-          set -euo pipefail
-          mkdir -p ~/.ssh
-          chmod 700 ~/.ssh
-          printf '%s\n' "$OVH_SSH_KEY" > ~/.ssh/id_ed25519
-          chmod 600 ~/.ssh/id_ed25519
-          # Pin OVH host key from secret to avoid TOFU on the runner.
-          printf '%s\n' "${{ secrets.OVH_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
-          chmod 644 ~/.ssh/known_hosts
-
-      - name: Stream build context to OVH and build image
-        env:
-          OVH_HOST: ${{ secrets.OVH_HOST }}
-          OVH_USER: ${{ secrets.OVH_USER }}
-          OVH_SSH_PORT: ${{ secrets.OVH_SSH_PORT }}
-          TAG: ${{ steps.target.outputs.tag }}
-        run: |
-          set -euo pipefail
-          PORT="${OVH_SSH_PORT:-22}"
-          cd /tmp/portal-build
-          tar -cf - standalone static public Dockerfile | \
-            ssh -p "$PORT" -i ~/.ssh/id_ed25519 "${OVH_USER}@${OVH_HOST}" \
-              "set -euo pipefail; mkdir -p ~/portal-builds/${TAG} && cd ~/portal-builds/${TAG} && tar -xf - && sudo docker build -t developer-portal:${TAG} ."
-
-      - name: Swap container
-        env:
-          OVH_HOST: ${{ secrets.OVH_HOST }}
-          OVH_USER: ${{ secrets.OVH_USER }}
-          OVH_SSH_PORT: ${{ secrets.OVH_SSH_PORT }}
-          TAG: ${{ steps.target.outputs.tag }}
-          CONTAINER: ${{ steps.target.outputs.container }}
-          HOST_PORT: ${{ steps.target.outputs.host_port }}
-          ENV_FILE: ${{ steps.target.outputs.env_file }}
-        run: |
-          set -euo pipefail
-          PORT="${OVH_SSH_PORT:-22}"
-          ssh -p "$PORT" -i ~/.ssh/id_ed25519 "${OVH_USER}@${OVH_HOST}" "set -euo pipefail; \
-            sudo docker stop ${CONTAINER} 2>/dev/null || true; \
-            sudo docker rm   ${CONTAINER} 2>/dev/null || true; \
-            sudo docker run -d --name ${CONTAINER} --restart unless-stopped \
-              -p ${HOST_PORT}:3000 \
-              --env-file ${ENV_FILE} \
-              developer-portal:${TAG}"
-
-      - name: Smoke test (root + static chunk)
-        env:
-          OVH_HOST: ${{ secrets.OVH_HOST }}
-          OVH_USER: ${{ secrets.OVH_USER }}
-          OVH_SSH_PORT: ${{ secrets.OVH_SSH_PORT }}
-          CONTAINER: ${{ steps.target.outputs.container }}
-          HOST_PORT: ${{ steps.target.outputs.host_port }}
-        run: |
-          set -euo pipefail
-          PORT="${OVH_SSH_PORT:-22}"
-          ssh -p "$PORT" -i ~/.ssh/id_ed25519 "${OVH_USER}@${OVH_HOST}" "set -euo pipefail; \
-            ROOT=\$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:${HOST_PORT}/); \
-            echo root=\$ROOT; \
-            test \"\$ROOT\" = '200' || { echo 'root failed'; sudo docker logs ${CONTAINER} --tail 50; exit 1; }; \
-            CHUNK=\$(sudo docker exec ${CONTAINER} ls dist/apps/fronts/developer.privasys.org/.next/static/chunks | grep '^webpack-' | head -1); \
-            test -n \"\$CHUNK\" || { echo 'no webpack chunk found'; exit 1; }; \
-            STATIC=\$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:${HOST_PORT}/_next/static/chunks/\$CHUNK); \
-            echo chunk=\$CHUNK status=\$STATIC; \
-            test \"\$STATIC\" = '200' || { echo 'static asset 404 - distDir/COPY mismatch'; exit 1; }"
-
-      - name: Prune old build directories on OVH (keep last 5)
-        if: always()
-        env:
-          OVH_HOST: ${{ secrets.OVH_HOST }}
-          OVH_USER: ${{ secrets.OVH_USER }}
-          OVH_SSH_PORT: ${{ secrets.OVH_SSH_PORT }}
-        run: |
-          set -euo pipefail
-          PORT="${OVH_SSH_PORT:-22}"
-          ssh -p "$PORT" -i ~/.ssh/id_ed25519 "${OVH_USER}@${OVH_HOST}" \
-            "ls -1t ~/portal-builds 2>/dev/null | tail -n +6 | xargs -r -I{} rm -rf ~/portal-builds/{}" || true
-
-      - name: Reclaim Docker disk on OVH (dangling images + build cache)
-        if: always()
-        env:
-          OVH_HOST: ${{ secrets.OVH_HOST }}
-          OVH_USER: ${{ secrets.OVH_USER }}
-          OVH_SSH_PORT: ${{ secrets.OVH_SSH_PORT }}
-        run: |
-          set -euo pipefail
-          PORT="${OVH_SSH_PORT:-22}"
-          # Drop dangling (untagged) images and build cache so the host's small
-          # disk doesn't fill up over successive deploys (containers in use are
-          # never removed). Tagged developer-portal:* images are kept.
-          ssh -p "$PORT" -i ~/.ssh/id_ed25519 "${OVH_USER}@${OVH_HOST}" \
-            "sudo docker image prune -f >/dev/null 2>&1 || true; \
-             sudo docker builder prune -f --keep-storage 5GB >/dev/null 2>&1 || true; \
-             df -h / | tail -1" || true
+          curl -sSf -o /tmp/portal.html "https://$SITE/"
+          CHUNK=$(grep -oE '/_next/static/chunks/webpack-[0-9a-f]+\.js' /tmp/portal.html | head -1)
+          test -n "$CHUNK"
+          curl -sSf -o /dev/null "https://$SITE$CHUNK"

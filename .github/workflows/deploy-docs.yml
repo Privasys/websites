@@ -1,10 +1,7 @@
-name: Deploy Docs to OVH
+name: Deploy docs.privasys.org
 
-# Deploys the static `docs.privasys.org` Next export to `vm-ovh-fr-par-1`
-# under `/var/websites/docs.privasys.org/`. Nginx serves the directory
-# directly (server block `/etc/nginx/sites-enabled/docs.privasys.org`).
-#
-# Mirrors the SSH/secrets surface used by deploy-privasys-org.yml.
+# Publishes docs.privasys.org as an attested release (release-front.yml). The web host
+# fetches and verifies it by itself, then this run checks the live site.
 
 on:
   workflow_dispatch:
@@ -31,87 +28,23 @@ jobs:
     with:
       site: docs.privasys.org
 
-  deploy:
-    name: Deploy docs.privasys.org
+  check:
+    name: Check docs.privasys.org
+    needs: release
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-
-    env:
-      NEXT_TELEMETRY_DISABLED: 1
-      AWS_ACCESS_KEY_ID: ${{ secrets.NX_CACHE_AWS_ACCESS_KEY_ID }}
-      AWS_SECRET_ACCESS_KEY: ${{ secrets.NX_CACHE_AWS_SECRET_ACCESS_KEY }}
-
+    timeout-minutes: 15
+    permissions: {}
     steps:
-      - uses: actions/checkout@v6
-
-      - name: Use Node.js 24
-        uses: actions/setup-node@v6
-        with:
-          node-version: 24.x
-          cache: yarn
-
-      - name: Install dependencies
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: yarn install --network-timeout 1000000 --immutable
-
-      - name: Build docs.privasys.org static export
+      - name: Wait until it is served
         run: |
           set -euo pipefail
-          npx nx reset
-          npx nx run docs.privasys.org:build --skip-nx-cache
-          test -f dist/apps/fronts/docs.privasys.org/.next/index.html
-          test -f dist/apps/fronts/docs.privasys.org/.next/sitemap.xml
-          test -f dist/apps/fronts/docs.privasys.org/.next/robots.txt
-          test -f dist/apps/fronts/docs.privasys.org/.next/llms.txt
-          test -f dist/apps/fronts/docs.privasys.org/.next/llms-full.txt
-          test -f dist/apps/fronts/docs.privasys.org/.next/md/technology/overview.md
-          test -d dist/apps/fronts/docs.privasys.org/.next/_next/static
-          echo "::group::Files to deploy"
-          find dist/apps/fronts/docs.privasys.org/.next -maxdepth 2 -type f | sort | head -200
-          echo "::endgroup::"
-
-      - name: Configure SSH
-        env:
-          OVH_SSH_KEY: ${{ secrets.OVH_SSH_KEY }}
-        run: |
-          set -euo pipefail
-          mkdir -p ~/.ssh
-          chmod 700 ~/.ssh
-          printf '%s\n' "$OVH_SSH_KEY" > ~/.ssh/id_ed25519
-          chmod 600 ~/.ssh/id_ed25519
-          printf '%s\n' "${{ secrets.OVH_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
-          chmod 644 ~/.ssh/known_hosts
-
-      - name: Stage build on OVH and publish atomically
-        env:
-          OVH_HOST: ${{ secrets.OVH_HOST }}
-          OVH_USER: ${{ secrets.OVH_USER }}
-          OVH_SSH_PORT: ${{ secrets.OVH_SSH_PORT }}
-        run: |
-          set -euo pipefail
-          PORT="${OVH_SSH_PORT:-22}"
-          DIST=dist/apps/fronts/docs.privasys.org/.next
-          TAG="$(date -u +%Y%m%d-%H%M%S)-${GITHUB_SHA::7}"
-          STAGING="docs-privasys-org-builds/${TAG}"
-          ssh -p "$PORT" -i ~/.ssh/id_ed25519 "${OVH_USER}@${OVH_HOST}" "mkdir -p ${STAGING}"
-          rsync -avz --delete \
-            -e "ssh -p ${PORT} -i ~/.ssh/id_ed25519" \
-            "${DIST}/" "${OVH_USER}@${OVH_HOST}:${STAGING}/"
-          # Stock nginx mime.types has no .md mapping; without this the raw
-          # markdown pages under /md/ ship as application/octet-stream and AI
-          # fetchers refuse them. types blocks in the same context merge, so
-          # this only adds the one mapping. The charset directives append
-          # '; charset=utf-8' to text/plain and text/markdown responses
-          # (llms.txt et al are UTF-8; without it browsers assume
-          # windows-1252 and render mojibake). Idempotent.
-          ssh -p "$PORT" -i ~/.ssh/id_ed25519 "${OVH_USER}@${OVH_HOST}" "set -euo pipefail; \
-            printf 'types { text/markdown md; }\ncharset utf-8;\ncharset_types text/plain text/markdown;\n' | sudo tee /etc/nginx/conf.d/markdown-mime.conf >/dev/null"
-          ssh -p "$PORT" -i ~/.ssh/id_ed25519 "${OVH_USER}@${OVH_HOST}" "set -euo pipefail; \
-            cd \$HOME && \
-            sudo rsync -av --delete \
-              ${STAGING}/ /var/websites/docs.privasys.org/ && \
-            sudo nginx -t && sudo systemctl reload nginx"
+          # The web host looks for a new release every two minutes.
+          for _ in $(seq 1 40); do
+            NOW=$(curl -sS "https://docs.privasys.org/front.json" | sed -n 's/.*"commit": "\([0-9a-f]*\)".*/\1/p' || true)
+            [[ "$NOW" == "$GITHUB_SHA" ]] && { echo "served: $NOW"; exit 0; }
+            sleep 10
+          done
+          echo "still served: $NOW"; exit 1
 
       - name: Smoke test
         if: ${{ inputs.smoke }}
@@ -146,15 +79,3 @@ jobs:
           test -n "$CSS"
           curl -sS "https://docs.privasys.org${CSS}" -o /tmp/docs.css
           grep -q -- '--fd-' /tmp/docs.css
-
-      - name: Prune old staged builds on OVH (keep last 5)
-        if: always()
-        env:
-          OVH_HOST: ${{ secrets.OVH_HOST }}
-          OVH_USER: ${{ secrets.OVH_USER }}
-          OVH_SSH_PORT: ${{ secrets.OVH_SSH_PORT }}
-        run: |
-          set -euo pipefail
-          PORT="${OVH_SSH_PORT:-22}"
-          ssh -p "$PORT" -i ~/.ssh/id_ed25519 "${OVH_USER}@${OVH_HOST}" \
-            "ls -1t ~/docs-privasys-org-builds 2>/dev/null | tail -n +6 | xargs -r -I{} rm -rf ~/docs-privasys-org-builds/{}" || true
