@@ -40,9 +40,6 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: { children: ReactNode }) {
     return (
         <html lang="en" suppressHydrationWarning>
-            <head>
-                <script defer data-domain="developer.privasys.org" src="https://plausible.privasys.org/js/script.js" />
-            </head>
             <body className="antialiased text-foreground leading-relaxed flex flex-col min-h-screen">
                 <AuthProvider>{children}</AuthProvider>
             </body>
