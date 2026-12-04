@@ -19,6 +19,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  release:
+    name: Release
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+      packages: read
+    uses: ./.github/workflows/release-front.yml
+    with:
+      site: globaml.com
+
   deploy:
     name: Deploy globaml.com
     runs-on: ubuntu-latest

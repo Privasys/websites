@@ -21,6 +21,20 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  release:
+    name: Release
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+      packages: read
+    uses: ./.github/workflows/release-front.yml
+    with:
+      site: ${{ inputs.environment == 'prod' && 'developer.privasys.org' || 'developer.test.privasys.org' }}
+      project: developer.privasys.org
+      version_tag: ${{ inputs.version_tag }}
+      api_url: ${{ inputs.environment == 'prod' && 'https://api.developer.privasys.org' || 'https://api.developer.test.privasys.org' }}
+
   deploy:
     name: Deploy (${{ github.event.inputs.environment }})
     runs-on: ubuntu-latest

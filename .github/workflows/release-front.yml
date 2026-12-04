@@ -1,0 +1,151 @@
+name: Release a front
+
+# Builds one site from its commit alone (no shared cache), attests the archive
+# and publishes it as a release. The web hosts fetch the newest release of each
+# site and check the attestation before they serve it.
+#
+# The build runs the repository's code and its packages, so it may only read.
+# The release job runs none of it.
+
+on:
+  workflow_call:
+    inputs:
+      site:
+        required: true
+        type: string
+      project:
+        description: 'The nx project, when it is not the site'
+        required: false
+        type: string
+        default: ''
+      version_tag:
+        required: false
+        type: string
+        default: ''
+      api_url:
+        required: false
+        type: string
+        default: ''
+
+permissions: {}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: read
+    env:
+      NEXT_TELEMETRY_DISABLED: 1
+      SITE: ${{ inputs.site }}
+      PROJECT: ${{ inputs.project || inputs.site }}
+      VERSION_TAG: ${{ inputs.version_tag }}
+      API_URL: ${{ inputs.api_url }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24.x
+          package-manager-cache: false
+
+      - name: Install
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          [[ "$SITE" =~ ^[a-z0-9.-]+$ && "$PROJECT" =~ ^[a-z0-9.-]+$ ]]
+          APP="apps/fronts/$PROJECT"
+          if [[ -f "$APP/package.json" || -f "$APP/project.json" ]]; then
+            yarn install --network-timeout 1000000 --immutable
+          fi
+
+      - name: Build
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/site
+          APP="apps/fronts/$PROJECT"
+          if [[ ! -f "$APP/package.json" && ! -f "$APP/project.json" ]]; then
+            # A plain folder of files.
+            rsync -a --exclude README.md "$APP/" /tmp/site/
+          else
+            if [[ "$PROJECT" == developer.privasys.org ]]; then
+              VERSION="$VERSION_TAG"
+              [[ -n "$VERSION" ]] || VERSION="$(git describe --tags --match 'developer-portal-v*' --abbrev=0 | sed 's/^developer-portal-v//')"
+              [[ "$VERSION" =~ ^[0-9.]+$ ]]
+              export APP_VERSION="$VERSION"
+              echo "NEXT_PUBLIC_API_URL=$API_URL" > "$APP/.env.local"
+            elif [[ -n "$API_URL" ]]; then
+              export NEXT_PUBLIC_API_BASE_URL="$API_URL"
+            fi
+            npx nx reset
+            npx nx build "$PROJECT" --skip-nx-cache
+            DIST="dist/$APP/.next"
+            if [[ "$PROJECT" == developer.privasys.org ]]; then
+              cp -a "$DIST/standalone/." /tmp/site/
+              mkdir -p "/tmp/site/$DIST" "/tmp/site/$APP"
+              cp -a "$DIST/static" "/tmp/site/$DIST/static"
+              cp -a "$APP/public" "/tmp/site/$APP/public"
+              test -f "/tmp/site/$APP/server.js"
+            else
+              test -f "$DIST/index.html"
+              cp -a "$DIST/." /tmp/site/
+            fi
+          fi
+          printf '{"site": "%s", "commit": "%s"}' "$SITE" "$GITHUB_SHA" > /tmp/site/front.json
+          tar --sort=name --owner=0 --group=0 --numeric-owner -czf site.tar.gz -C /tmp/site .
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: front-${{ inputs.site }}
+          path: site.tar.gz
+          if-no-files-found: error
+          retention-days: 5
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      SITE: ${{ inputs.site }}
+    steps:
+      - name: The commit is on main
+        if: inputs.site != 'developer.test.privasys.org'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # "ahead" or "identical": main contains the commit.
+          S="$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...main" -q .status)"
+          echo "main is $S"
+          [[ "$S" == ahead || "$S" == identical ]]
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: front-${{ inputs.site }}
+
+      - uses: actions/attest-build-provenance@v4
+        id: attest
+        with:
+          subject-path: site.tar.gz
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          [[ "$SITE" =~ ^[a-z0-9.-]+$ ]]
+          cp "$BUNDLE" attestation.jsonl
+          TAG="front-$SITE-$(date -u +%Y%m%d-%H%M%S)-${GITHUB_SHA::7}"
+          gh release create "$TAG" site.tar.gz attestation.jsonl -R "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --prerelease --latest=false --title "$TAG" \
+            --notes "Build of $SITE from $GITHUB_SHA."

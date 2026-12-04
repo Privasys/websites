@@ -20,6 +20,17 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  release:
+    name: Release
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+      packages: read
+    uses: ./.github/workflows/release-front.yml
+    with:
+      site: docs.privasys.org
+
   deploy:
     name: Deploy docs.privasys.org
     runs-on: ubuntu-latest
