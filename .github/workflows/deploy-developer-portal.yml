@@ -15,6 +15,11 @@ on:
         description: 'Version (e.g. 0.2.0). Blank = derive from the latest developer-portal-v* git tag.'
         required: false
         default: ''
+      old_server:
+        description: 'Also deploy over SSH. Off: only publish the release.'
+        required: false
+        type: boolean
+        default: true
 
 concurrency:
   group: deploy-developer-portal-${{ github.event.inputs.environment }}
@@ -37,6 +42,7 @@ jobs:
 
   deploy:
     name: Deploy (${{ github.event.inputs.environment }})
+    if: inputs.old_server
     runs-on: ubuntu-latest
     timeout-minutes: 25
 
