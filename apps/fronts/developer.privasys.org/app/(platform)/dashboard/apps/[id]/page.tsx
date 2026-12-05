@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useParams, useSearchParams, useRouter } from 'next/navigation';
 import { useAuth } from '~/lib/privasys-auth';
 import { useEffect, useState, useCallback, useRef } from 'react';
-import { getApp, listBuilds, listVersions, listDeployments, clearDeployments, listCompatibleEnclaves, deleteApp, deployDirect, stopDeployment, getAppSchema, rpcCall, configComplete, moveAppAccount, updateStoreListing, publishApp, identiconUrl, getAppMcp, updateContainerMcp, detectContainerMcp, retryBuild, createVersion, stageProfile, promoteProfile, listPending, vaultExportTarget, pendingBinding, beginVaultApproval, beginVaultApprovalV2, policyApprovalRequired, pollVaultApproval, listRegistryTags, uploadAsset, listAppCommits, uploadVersionWasm, checkWasmFile, getVersion, listCachedImages, listDeployLocations, listInstances, apiErrorCode, setAutoMigrate, getKeyApproval, addKeyApprovals, getBackupOptions, listAppBackups, getBackupPolicy, backupMonthlyGBP } from '~/lib/api';
+import { getApp, listBuilds, listVersions, listDeployments, clearDeployments, listCompatibleEnclaves, deleteApp, deployDirect, stopDeployment, getAppSchema, rpcCall, configComplete, moveAppAccount, getAppAccountMove, decideAppAccountMove, updateStoreListing, publishApp, identiconUrl, getAppMcp, updateContainerMcp, detectContainerMcp, retryBuild, createVersion, stageProfile, promoteProfile, listPending, vaultExportTarget, pendingBinding, beginVaultApproval, beginVaultApprovalV2, policyApprovalRequired, pollVaultApproval, listRegistryTags, uploadAsset, listAppCommits, uploadVersionWasm, checkWasmFile, getVersion, listCachedImages, listDeployLocations, listInstances, apiErrorCode, setAutoMigrate, getKeyApproval, addKeyApprovals, getBackupOptions, listAppBackups, getBackupPolicy, backupMonthlyGBP } from '~/lib/api';
 
 // The IdP that runs the vault step-up approval ceremony.
 const IDP_ORIGIN = process.env.NEXT_PUBLIC_IDP_ORIGIN || 'https://privasys.id';
@@ -15,7 +15,7 @@ import type { CreateVersionBody } from '~/lib/api';
 import { isApiStatus, effectivePrice } from '~/lib/api';
 import { versionLabel, versionSemverStr, isStrictlyNewer } from '~/lib/version';
 import { displayNameError } from '~/lib/appName';
-import type { AppSchema, ConfigureSection, FunctionSchema, JsonSchemaProp, ActionProgress, WitType, McpManifest, AppCommit, DeployLocation, Instance, PriceRule, VaultApprovalStart } from '~/lib/api';
+import type { AppSchema, ConfigureSection, FunctionSchema, JsonSchemaProp, ActionProgress, WitType, McpManifest, AppCommit, DeployLocation, Instance, PriceRule, VaultApprovalStart, AppAccountMove } from '~/lib/api';
 import { useAccount } from '~/components/account-context';
 import { useSSE } from '~/lib/sse-context';
 import { AppDomains } from '~/components/app-domains';
@@ -427,69 +427,129 @@ export default function AppDetailPage() {
 }
 
 // ------- Danger Zone -------
-// Moving the app to another account the person administers. Shown only to an
-// admin of the account worked in who administers at least one other.
+// Moving the app to another account the person administers. Shown to an admin
+// of the account worked in. Out of an account with other admins, a move waits
+// for a second admin, who confirms it here; the asker or any admin can cancel.
 function MoveAccountSection({ app, token }: { app: App; token: string }) {
     const { accounts, account, switchTo } = useAccount();
+    const { session } = useAuth();
     const targets = accounts.filter(a => a.role === 'admin' && a.id !== account?.id);
     const [target, setTarget] = useState('');
     const [confirming, setConfirming] = useState(false);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    if (!account || account.role !== 'admin' || targets.length === 0) return null;
+    const [waiting, setWaiting] = useState<AppAccountMove | null>(null);
+    const isAdmin = !!account && account.role === 'admin';
+
+    const loadWaiting = useCallback(async () => {
+        if (!isAdmin) return;
+        try { setWaiting(await getAppAccountMove(token, app.id)); } catch { setWaiting(null); }
+    }, [isAdmin, token, app.id]);
+    useEffect(() => { loadWaiting(); }, [loadWaiting]);
+
+    if (!isAdmin || !account) return null;
+    if (!waiting && targets.length === 0) return null;
     const chosen = targets.find(a => a.id === target);
     const label = (a: { name: string; kind: string }) => a.kind === 'org' ? a.name : `${a.name} (personal)`;
+    const day = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+
+    const moved = (toId: string) => {
+        window.dispatchEvent(new Event('apps:changed'));
+        // The app now lives in the other account: carry on there if it is ours.
+        if (accounts.some(a => a.id === toId)) switchTo(toId);
+        else window.location.assign('/dashboard/');
+    };
 
     const move = async () => {
         if (!chosen) return;
         setBusy(true); setError(null);
         try {
-            await moveAppAccount(token, app.id, chosen.id);
-            window.dispatchEvent(new Event('apps:changed'));
-            // The app now lives in the other account: carry on there.
-            switchTo(chosen.id);
+            const r = await moveAppAccount(token, app.id, chosen.id);
+            if (r.status === 'pending' && r.move) {
+                setWaiting(r.move); setConfirming(false); setTarget(''); setBusy(false);
+                return;
+            }
+            moved(chosen.id);
         } catch (e) {
             setError((e as Error).message);
             setBusy(false);
         }
     };
 
+    const decide = async (decision: 'confirm' | 'cancel') => {
+        if (!waiting) return;
+        setBusy(true); setError(null);
+        try {
+            await decideAppAccountMove(token, app.id, waiting.id, decision);
+            if (decision === 'confirm') { moved(waiting.to_account); return; }
+            setWaiting(null);
+        } catch (e) {
+            setError((e as Error).message);
+            await loadWaiting();
+        } finally {
+            setBusy(false);
+        }
+    };
+
+    const mine = waiting?.requested_by === session?.sub;
+
     return (
         <section className="pt-6">
             <div className="border-t border-black/10 dark:border-white/10 pt-6">
                 <h3 className="text-sm font-medium">Move to another account</h3>
-                <p className="mt-1 text-xs text-black/50 dark:text-white/50 leading-relaxed max-w-xl">
-                    This app is in <strong>{label(account)}</strong>. Moved to another account you administer, it is billed to that account from then on,
-                    including its storage, backups and AI use, and that account&rsquo;s admins can manage it. Charges already made stay here.
-                    Its creator, team, keys, deployments and address do not change, and it keeps running.
-                </p>
-                <div className="mt-3 flex flex-wrap items-center gap-2">
-                    <select
-                        value={target}
-                        onChange={e => { setTarget(e.target.value); setConfirming(false); setError(null); }}
-                        disabled={busy}
-                        className="px-3 py-1.5 text-sm rounded-lg border border-black/15 dark:border-white/15 bg-transparent"
-                    >
-                        <option value="">Choose an account…</option>
-                        {targets.map(a => <option key={a.id} value={a.id}>{label(a)}</option>)}
-                    </select>
-                    {!confirming ? (
-                        <button
-                            onClick={() => setConfirming(true)}
-                            disabled={!chosen || busy}
-                            className="px-4 py-1.5 text-sm font-medium rounded-full border border-black/20 dark:border-white/20 disabled:opacity-40 hover:bg-black/5 dark:hover:bg-white/5"
-                        >Move…</button>
-                    ) : (
-                        <>
-                            <button
-                                onClick={move}
+                {waiting ? (
+                    <div className="mt-2 max-w-xl p-3 rounded-lg border border-amber-300/60 dark:border-amber-700/50 bg-amber-50/60 dark:bg-amber-900/10">
+                        <p className="text-xs text-black/70 dark:text-white/70 leading-relaxed">
+                            {mine ? 'You asked' : <><strong>{waiting.requester_name || 'An admin'}</strong> asked</>} to move this app from <strong>{waiting.from_name}</strong> to <strong>{waiting.to_name}</strong>.
+                            {' '}Its key would then be approved by the admins of {waiting.to_name} instead of those of {waiting.from_name}, so another admin of {waiting.from_name} must confirm it.
+                            {' '}It lapses on {day(waiting.expires_at)}.
+                        </p>
+                        <div className="mt-3 flex flex-wrap gap-2">
+                            {!mine && (
+                                <button onClick={() => decide('confirm')} disabled={busy} className="px-4 py-1.5 text-sm font-medium rounded-full bg-black text-white dark:bg-white dark:text-black disabled:opacity-40">
+                                    {busy ? 'Moving…' : `Confirm the move to ${waiting.to_name}`}
+                                </button>
+                            )}
+                            <button onClick={() => decide('cancel')} disabled={busy} className="px-4 py-1.5 text-sm font-medium rounded-full border border-black/20 dark:border-white/20 disabled:opacity-40">Cancel the move</button>
+                        </div>
+                        {mine && <p className="mt-2 text-xs text-black/50 dark:text-white/50">The other admins of {waiting.from_name} were sent an email.</p>}
+                    </div>
+                ) : (
+                    <>
+                        <p className="mt-1 text-xs text-black/50 dark:text-white/50 leading-relaxed max-w-xl">
+                            This app is in <strong>{label(account)}</strong>. Moved to another account you administer, it is billed to that account from then on,
+                            including its storage, backups and AI use, and that account&rsquo;s admins manage it and approve its key. Charges already made stay here.
+                            Its creator, team, keys, deployments and address do not change, and it keeps running. If this account has other admins, one of them confirms the move first.
+                        </p>
+                        <div className="mt-3 flex flex-wrap items-center gap-2">
+                            <select
+                                value={target}
+                                onChange={e => { setTarget(e.target.value); setConfirming(false); setError(null); }}
                                 disabled={busy}
-                                className="px-4 py-1.5 text-sm font-medium rounded-full bg-black text-white dark:bg-white dark:text-black disabled:opacity-40"
-                            >{busy ? 'Moving…' : `Move to ${chosen?.name}`}</button>
-                            <button onClick={() => setConfirming(false)} disabled={busy} className="px-3 py-1.5 text-sm text-black/60 dark:text-white/60">Cancel</button>
-                        </>
-                    )}
-                </div>
+                                className="px-3 py-1.5 text-sm rounded-lg border border-black/15 dark:border-white/15 bg-transparent"
+                            >
+                                <option value="">Choose an account…</option>
+                                {targets.map(a => <option key={a.id} value={a.id}>{label(a)}</option>)}
+                            </select>
+                            {!confirming ? (
+                                <button
+                                    onClick={() => setConfirming(true)}
+                                    disabled={!chosen || busy}
+                                    className="px-4 py-1.5 text-sm font-medium rounded-full border border-black/20 dark:border-white/20 disabled:opacity-40 hover:bg-black/5 dark:hover:bg-white/5"
+                                >Move…</button>
+                            ) : (
+                                <>
+                                    <button
+                                        onClick={move}
+                                        disabled={busy}
+                                        className="px-4 py-1.5 text-sm font-medium rounded-full bg-black text-white dark:bg-white dark:text-black disabled:opacity-40"
+                                    >{busy ? 'Moving…' : `Move to ${chosen?.name}`}</button>
+                                    <button onClick={() => setConfirming(false)} disabled={busy} className="px-3 py-1.5 text-sm text-black/60 dark:text-white/60">Cancel</button>
+                                </>
+                            )}
+                        </div>
+                    </>
+                )}
                 {error && <p className="mt-2 text-xs text-red-600 dark:text-red-400">{error}</p>}
             </div>
         </section>

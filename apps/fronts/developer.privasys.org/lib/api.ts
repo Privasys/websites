@@ -2537,15 +2537,43 @@ export async function listMyAccounts(token: string): Promise<AccountWithRole[]> 
     return r.accounts ?? [];
 }
 
+/** A move of an app to another account that waits for a second admin. */
+export interface AppAccountMove {
+    id: string;
+    app_id: string;
+    from_account: string | null;
+    to_account: string;
+    requested_by: string;
+    status: string;
+    created_at: string;
+    expires_at: string;
+    from_name?: string;
+    to_name?: string;
+    requester_name?: string;
+}
+
 /**
  * Moves an app to another account. The caller must be an admin of both. From
- * then on its costs go to that account; its creator, team and keys stay.
+ * then on its costs go to that account; its creator, team and keys stay. Out
+ * of an account with other admins, the move waits for one of them
+ * (status "pending").
  */
-export function moveAppAccount(token: string, appId: string, accountId: string): Promise<{ app: string; from: string; account: Account; billing_config: string }> {
+export function moveAppAccount(token: string, appId: string, accountId: string): Promise<{ status: 'moved' | 'pending'; move?: AppAccountMove; account?: Account; billing_config?: string }> {
     return request(`/api/v1/apps/${encodeURIComponent(appId)}/account`, token, {
         method: 'POST',
         body: JSON.stringify({ account_id: accountId })
     });
+}
+
+/** The move waiting on an app, or null. */
+export async function getAppAccountMove(token: string, appId: string): Promise<AppAccountMove | null> {
+    const r = await request<{ move: AppAccountMove | null }>(`/api/v1/apps/${encodeURIComponent(appId)}/account/move`, token);
+    return r.move ?? null;
+}
+
+/** Confirms (another admin) or cancels a waiting move. */
+export function decideAppAccountMove(token: string, appId: string, moveId: string, decision: 'confirm' | 'cancel'): Promise<{ status: string }> {
+    return request(`/api/v1/apps/${encodeURIComponent(appId)}/account/move/${encodeURIComponent(moveId)}/${decision}`, token, { method: 'POST' });
 }
 
 /** Sets an account's short name (its admins); an empty name removes it. */
