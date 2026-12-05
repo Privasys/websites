@@ -3987,6 +3987,8 @@ function ConfigureForm({ cfg, appId, token, frozen, onConfigured }: { cfg: Confi
             // the page shows the cleared state immediately.
             await configComplete(token, appId);
             onConfigured?.();
+            // The sidebar's dot reads its own list: refresh it too.
+            window.dispatchEvent(new Event('apps:changed'));
         } catch (e) {
             setError((e as Error).message);
         } finally {
