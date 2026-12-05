@@ -213,8 +213,10 @@ When the account the app leaves has other admins, one admin alone cannot move it
 
 ```sh
 privasys apps move demo --status    # the move that waits, who asked and until when
-privasys apps move demo --confirm   # another admin than the one who asked
+privasys apps move demo --confirm   # another admin than the one who asked, at a terminal
 privasys apps move demo --cancel
 ```
+
+A confirmation is the one check between one admin and the account's app, so it is a person's: `--confirm` asks at a terminal, and `--yes` does not answer it. Confirm in the portal otherwise.
 
 The [MCP tools](/solutions/cli/agents) can ask for a move, but cannot confirm one. This needs CLI v0.76.0 or later.
