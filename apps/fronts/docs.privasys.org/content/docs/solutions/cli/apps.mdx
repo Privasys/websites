@@ -207,4 +207,14 @@ privasys apps move demo --to acme   # the account's id, short name or name
 
 The account you move an app to pays for it from then on: compute, storage, volumes, backups and AI use. Its admins can manage the app and approve its key operations; the admins of the account it leaves no longer can. Charges already made stay with the account the app leaves. The app keeps running, and keeps its creator, team, keys, deployments and hostname.
 
-You must be an admin of both accounts, and the target's balance must not be empty. The command names the account and asks first; `--yes` skips the question in scripts. This needs CLI v0.76.0 or later.
+You must be an admin of both accounts, and the target's balance must not be empty. The command names the account and asks first; `--yes` skips the question in scripts.
+
+When the account the app leaves has other admins, one admin alone cannot move it: the move waits up to 7 days for another admin of that account to confirm it, and the admins of both accounts are told. Until then the app has not moved.
+
+```sh
+privasys apps move demo --status    # the move that waits, who asked and until when
+privasys apps move demo --confirm   # another admin than the one who asked
+privasys apps move demo --cancel
+```
+
+The [MCP tools](/solutions/cli/agents) can ask for a move, but cannot confirm one. This needs CLI v0.76.0 or later.
