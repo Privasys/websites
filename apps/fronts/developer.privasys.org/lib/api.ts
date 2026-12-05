@@ -2537,6 +2537,17 @@ export async function listMyAccounts(token: string): Promise<AccountWithRole[]> 
     return r.accounts ?? [];
 }
 
+/**
+ * Moves an app to another account. The caller must be an admin of both. From
+ * then on its costs go to that account; its creator, team and keys stay.
+ */
+export function moveAppAccount(token: string, appId: string, accountId: string): Promise<{ app: string; from: string; account: Account; billing_config: string }> {
+    return request(`/api/v1/apps/${encodeURIComponent(appId)}/account`, token, {
+        method: 'POST',
+        body: JSON.stringify({ account_id: accountId })
+    });
+}
+
 /** Sets an account's short name (its admins); an empty name removes it. */
 export function setAccountSlug(token: string, accountId: string, slug: string): Promise<{ account: Account }> {
     return request(`/api/v1/accounts/${encodeURIComponent(accountId)}`, token, {
