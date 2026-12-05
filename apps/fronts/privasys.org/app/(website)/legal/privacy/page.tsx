@@ -145,6 +145,10 @@ export default function PrivacyPolicy() {
                     For each page view it records the page, the website that led to it, the campaign named in the link if there is one, the country, and the type of browser, operating system and device.
                 </p>
                 <p className='mt-4'>
+                    On our apps where you sign in, such as the Developer Platform, Privasys ID and Privasys AI, we count only visits to their public pages, such as the front page, and never what you see or do after you sign in.
+                    These apps send their counts to stats.privasys.org, our own address for this.
+                </p>
+                <p className='mt-4'>
                     It sets no cookie and stores nothing in your browser. Your IP address is used to find the country and to tell visitors of the same day apart, with a key that changes every day and is deleted within two days. The address is not kept in these statistics.
                     If your browser sends Global Privacy Control or Do Not Track, we do not count your visits.
                 </p>
