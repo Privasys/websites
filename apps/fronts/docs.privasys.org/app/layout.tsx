@@ -81,6 +81,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
                         </a>
                     </p>
                 </footer>
+                <script defer src='/stats/count.js' />
             </body>
         </html>
     );

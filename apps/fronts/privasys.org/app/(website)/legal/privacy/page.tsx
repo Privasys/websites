@@ -7,7 +7,7 @@ export default function PrivacyPolicy() {
         <PageShell activePage='legal'>
 
             <article className='mt-24 lg:mt-40 prose-legal'>
-                <p className='text-sm text-[#1d1d1f]/50 dark:text-[#f5f5f7]/50 mb-4'>Last updated: October 2026</p>
+                <p className='text-sm text-[#1d1d1f]/50 dark:text-[#f5f5f7]/50 mb-4'>Last updated: December 2026</p>
                 <h1 className='text-4xl lg:text-5xl'>Privacy Policy</h1>
 
                 <p className='mt-8'>
@@ -139,6 +139,19 @@ export default function PrivacyPolicy() {
                     We do not use tracking cookies on our websites. The Developer Platform uses session cookies after you have signed in to maintain your authenticated session.
                 </p>
 
+                <h2 className='text-2xl mt-12 mb-4'>Counting visits</h2>
+                <p>
+                    We may count visits to our websites, and to websites we run on our platform, with Plausible, statistics software that runs on our own servers.
+                    For each page view it records the page, the website that led to it, the campaign named in the link if there is one, the country, and the type of browser, operating system and device.
+                </p>
+                <p className='mt-4'>
+                    It sets no cookie and stores nothing in your browser. Your IP address is used to find the country and to tell visitors of the same day apart, with a key that changes every day and is deleted within two days. The address is not kept in these statistics.
+                    If your browser sends Global Privacy Control or Do Not Track, we do not count your visits.
+                </p>
+                <p className='mt-4'>
+                    Separately, our web servers keep technical logs, which include IP addresses, for up to 90 days, to keep the service secure.
+                </p>
+
                 <h2 className='text-2xl mt-12 mb-4'>Advertising and third parties</h2>
                 <p>We do not display advertisements and do not collect information for advertising purposes.</p>
 
@@ -154,7 +167,7 @@ export default function PrivacyPolicy() {
 
                 <h2 className='text-2xl mt-12 mb-4'>Changes to this Privacy Policy</h2>
                 <p>
-                    This Privacy Policy is effective as of March 2026. If any details of our policy change, this page will be updated, and the changes posted will be effective immediately. We reserve the right to update or change our Privacy Policy at any time and you should check this Privacy Policy periodically.
+                    This Privacy Policy is effective as of December 2026. If any details of our policy change, this page will be updated, and the changes posted will be effective immediately. We reserve the right to update or change our Privacy Policy at any time and you should check this Privacy Policy periodically.
                 </p>
 
                 <h2 className='text-2xl mt-12 mb-4'>How to complain</h2>

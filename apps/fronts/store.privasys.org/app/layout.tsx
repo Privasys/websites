@@ -43,6 +43,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 </header>
                 <main className='mx-auto max-w-6xl w-full px-6 py-10 flex-1'>{children}</main>
                 <Footer companyLine="Every app runs inside a hardware-protected enclave. Verify its attestation yourself; you don't have to trust us." links={FOOTER_LINKS} />
+                <script defer src='/stats/count.js' />
             </body>
         </html>
     );

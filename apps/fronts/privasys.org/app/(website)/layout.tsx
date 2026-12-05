@@ -24,6 +24,7 @@ export default function RootLayout({ children }: Readonly<{ children: ReactNode 
                         </main>
                         {/* <Footer /> */}
                     </Providers>
+                    <script defer src='/stats/count.js' />
                 </body>
             </html>
         </ViewTransitions>
