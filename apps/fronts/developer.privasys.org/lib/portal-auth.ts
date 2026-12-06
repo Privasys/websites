@@ -18,6 +18,10 @@ export function portalAuth(): AuthFrame {
             ...platformSignIn(),
             // The name on the gate, in the wallet's approvals and its session list.
             appName: APP_NAME,
+            // The portal offers the Privasys Wallet only.
+            // A display choice: the client still accepts the other methods,
+            // which its other sites (Explorer, Drive, the harnesses) offer.
+            methods: ['wallet'],
             authOrigin: process.env.NEXT_PUBLIC_IDP_ORIGIN || 'https://privasys.id',
             brokerUrl: process.env.NEXT_PUBLIC_BROKER_URL || 'wss://relay.privasys.org/relay',
             scope: ['openid', 'email', 'profile', 'offline_access']
