@@ -343,7 +343,7 @@ test.describe('Developer Portal', () => {
         await page.goto('/dashboard/new/');
         // Click WASM to reach step 2 source selection
         await page.getByRole('button', { name: 'WASM Application' }).click();
-        await expect(page.getByRole('button', { name: /upload \.cwasm/i })).toBeVisible();
+        await expect(page.getByRole('button', { name: /upload \.wasm/i })).toBeVisible();
         await page.screenshot({ path: screenshot('new-app-upload'), fullPage: true });
     });
 
