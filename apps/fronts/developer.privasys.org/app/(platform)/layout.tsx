@@ -119,7 +119,7 @@ function Sidebar() {
     }, [loadApps]);
 
     return (
-        <aside className="hidden lg:flex flex-col w-60 shrink-0 border-r border-black/5 dark:border-white/10 h-[calc(100vh-3.5rem)] sticky top-14 self-start">
+        <aside className="flex flex-col sticky top-14 max-h-[calc(100vh-3.5rem)]">
             <nav className="flex-1 py-4 px-3 space-y-1 overflow-y-auto">
                 {/* Overview link */}
                 <Link
@@ -407,7 +407,7 @@ function ManagementSidebar() {
     const { session } = useAuth();
     const isAdmin = hasAdminRole(session?.roles);
     return (
-        <aside className="hidden lg:flex flex-col w-60 shrink-0 border-r border-black/5 dark:border-white/10 h-[calc(100vh-3.5rem)] sticky top-14 self-start">
+        <aside className="flex flex-col sticky top-14 max-h-[calc(100vh-3.5rem)]">
             <nav className="flex-1 py-4 px-3 space-y-1 overflow-y-auto">
                 <div className="pb-1 px-3">
                     <span className="text-[10px] font-semibold uppercase tracking-wider text-black/30 dark:text-white/30">Management</span>
@@ -445,7 +445,11 @@ function Workspace({ children }: { children: ReactNode }) {
             <Navbar brandSuffix="Developer" items={NAVBAR_ITEMS} fullWidth trailing={<div className="flex items-center gap-3"><AccountSwitcher />{!management && <CreditBalance key={key} />}<UserMenu /></div>} />
             {/* One key on the wrapper: the sidebar and the page remount together. */}
             <div key={key} className="flex flex-1 pt-14">
-                {management ? <ManagementSidebar /> : <Sidebar />}
+                {/* The column stretches with the page and carries the border;
+                    the menu inside stays in view as the page scrolls. */}
+                <div className="hidden lg:block w-60 shrink-0 border-r border-black/5 dark:border-white/10">
+                    {management ? <ManagementSidebar /> : <Sidebar />}
+                </div>
                 <main className="flex-1 p-6 lg:p-10 min-w-0">
                     {children}
                 </main>
@@ -531,6 +535,7 @@ export default function PlatformLayout({ children }: { children: ReactNode }) {
                     companyLine="Privasys Ltd. Registered Company UK-16866500."
                     links={FOOTER_LINKS}
                     version={buildVersionString()}
+                    fullWidth
                     className="!mt-0"
                 />
             </ConfirmProvider>

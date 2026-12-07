@@ -421,6 +421,10 @@ svg { transition: transform 0.15s; }
     border-top: 1px solid rgba(0, 0, 0, 0.08);
 }
 
+.pui-footer-inner--full {
+    max-width: none;
+}
+
 @media (prefers-color-scheme: dark) {
     .pui-footer-divider { border-top-color: rgba(255, 255, 255, 0.1); }
 }
