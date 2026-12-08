@@ -47,6 +47,8 @@ The server auto-detects the quote type (TDX v4 or SGX v3) from the version field
 
 All requests require a valid `Authorization: Bearer <OIDC_TOKEN>` header.
 
+The server Privasys runs at `as.privasys.org` accepts TLS 1.3 only, from 8 December 2026. A client limited to TLS 1.2 fails with a protocol-version error before any HTTP response.
+
 ## Building
 
 ```bash
@@ -211,6 +213,10 @@ Edit `/etc/caddy/Caddyfile`:
 
 ```text
 attestation.example.com {
+    tls {
+        protocols tls1.3
+    }
+
     reverse_proxy localhost:8080
 }
 ```
