@@ -2662,3 +2662,23 @@ export function getAccountAccess(token: string): Promise<AccountAccess> {
 export function setAccountAccess(token: string, appId: string, sub: string, role: '' | 'admin' | 'viewer'): Promise<unknown> {
     return request('/api/v1/account/access', token, { method: 'PUT', body: JSON.stringify({ app_id: appId, sub, role }) });
 }
+
+/** The short plain-text notice an app's owner shows on its maintenance page. */
+export interface MaintenanceMessage {
+    message: string;
+    set_by?: string;
+    set_at?: string | null;
+    can_manage: boolean;
+    max_length?: number;
+}
+
+export function getMaintenanceMessage(token: string, appId: string): Promise<MaintenanceMessage> {
+    return request(`/api/v1/apps/${encodeURIComponent(appId)}/maintenance-message`, token);
+}
+
+export function setMaintenanceMessage(token: string, appId: string, message: string): Promise<MaintenanceMessage> {
+    return request(`/api/v1/apps/${encodeURIComponent(appId)}/maintenance-message`, token, {
+        method: 'PUT',
+        body: JSON.stringify({ message })
+    });
+}

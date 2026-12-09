@@ -19,6 +19,7 @@ import type { AppSchema, ConfigureSection, FunctionSchema, JsonSchemaProp, Actio
 import { useAccount } from '~/components/account-context';
 import { useSSE } from '~/lib/sse-context';
 import { AppDomains } from '~/components/app-domains';
+import { AppMaintenanceMessage } from '~/components/app-maintenance-message';
 import { useBalance } from '~/lib/use-balance';
 import { getApiBaseUrl } from '~/lib/api-base-url';
 import type { App, AppSurfaces, BuildJob, AppVersion, AppDeployment, Enclave, CachedImage } from '~/lib/types';
@@ -3611,6 +3612,9 @@ function DeploymentsTab({ app, deployments, versions, enclaves, builds, token, o
             {app.app_type === 'container' && (
                 <AppDomains token={token} appId={app.id} appName={app.name} />
             )}
+
+            {/* The notice shown on the maintenance page during a redeploy. */}
+            <AppMaintenanceMessage token={token} appId={app.id} />
 
             {/* Previous deployments (compact) */}
             {pastDeployments.length > 0 && (
