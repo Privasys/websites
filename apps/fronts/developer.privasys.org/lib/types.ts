@@ -395,6 +395,9 @@ export interface AppDeployment {
     deployed_by: string;
     deployed_at?: string;
     stopped_at?: string;
+    // Why and when the deployment last failed (the control plane, migration 139).
+    failure_reason?: string;
+    failed_at?: string;
     created_at: string;
     updated_at: string;
     // Runtime container state observed by the mgmt-service reconciler.

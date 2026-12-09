@@ -3637,19 +3637,30 @@ function DeploymentsTab({ app, deployments, versions, enclaves, builds, token, o
                         {(showAllPast ? pastDeployments : pastDeployments.slice(0, PAST_DEPLOYMENTS_SHOWN)).map((dep) => {
                             const version = versionMap[dep.version_id];
                             const enclave = enclaveMap[`${dep.enclave_host}:${dep.enclave_port}`];
+                            // When it ended, not when its record was made: a
+                            // redeploy reuses the record, so created_at can be
+                            // weeks before the failure.
+                            const endedAt = dep.status === 'failed'
+                                ? (dep.failed_at ?? dep.updated_at)
+                                : (dep.stopped_at ?? dep.updated_at);
                             return (
-                                <div key={dep.id} className="flex items-center justify-between px-4 py-2.5 text-xs">
-                                    <div className="flex items-center gap-3">
-                                        <span className="w-2 h-2 rounded-full bg-gray-400" />
-                                        <span className="font-medium text-black/70 dark:text-white/70">
-                                            {enclave ? <PlaceLabel place={enclave.place} fallback={enclave.region || enclave.name} /> : `${dep.enclave_host}:${dep.enclave_port}`}
-                                        </span>
-                                        {version && <span className="text-black/40 dark:text-white/40">{versionLabel(version, cloudDigestForVersion(version))}</span>}
+                                <div key={dep.id} className="px-4 py-2.5 text-xs">
+                                    <div className="flex items-center justify-between">
+                                        <div className="flex items-center gap-3">
+                                            <span className="w-2 h-2 rounded-full bg-gray-400" />
+                                            <span className="font-medium text-black/70 dark:text-white/70">
+                                                {enclave ? <PlaceLabel place={enclave.place} fallback={enclave.region || enclave.name} /> : `${dep.enclave_host}:${dep.enclave_port}`}
+                                            </span>
+                                            {version && <span className="text-black/40 dark:text-white/40">{versionLabel(version, cloudDigestForVersion(version))}</span>}
+                                        </div>
+                                        <div className="flex items-center gap-3 text-black/40 dark:text-white/40">
+                                            {endedAt && <span title={new Date(endedAt).toLocaleString()}>{new Date(endedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</span>}
+                                            <StatusBadge status={dep.status} labels={DEPLOYMENT_STATUS_LABELS} colors={DEPLOYMENT_STATUS_COLORS} />
+                                        </div>
                                     </div>
-                                    <div className="flex items-center gap-3 text-black/40 dark:text-white/40">
-                                        {dep.stopped_at && <span>{new Date(dep.stopped_at).toLocaleDateString()}</span>}
-                                        <StatusBadge status={dep.status} labels={DEPLOYMENT_STATUS_LABELS} colors={DEPLOYMENT_STATUS_COLORS} />
-                                    </div>
+                                    {dep.status === 'failed' && dep.failure_reason && (
+                                        <div className="mt-1 ml-5 text-[11px] text-red-700 dark:text-red-400 break-words">{dep.failure_reason}</div>
+                                    )}
                                 </div>
                             );
                         })}
