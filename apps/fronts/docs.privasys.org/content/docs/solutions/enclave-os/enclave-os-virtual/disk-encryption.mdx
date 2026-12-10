@@ -33,7 +33,7 @@ Every volume key is held on the [Enclave Vaults](/solutions/enclave-vaults/overv
 | Key provider | Who creates the key | Where it is held |
 |--------------|---------------------|------------------|
 | **Platform** (default) | The enclave, on the app's first deployment | On the vault constellation only |
-| **Your own key** (`--key-provider byok`) | You, with `privasys apps key create --out <file>`, before the first deployment | On the vault constellation, and in the file you keep |
+| **Your own key** (`--key-provider byok`) | You, before the first deployment: `privasys apps key create --out <file>` generates it, or `--from-file <file>` brings one you made yourself (32 raw bytes, for example from your HSM) | On the vault constellation, and in the file you keep |
 
 With your own key, the CLI splits the key onto the vault constellation and writes your copy to a local file. The vaults release the shares only to the app's approved measurements, so the platform's operator never handles the key. Your copy lets you recover the app's data, and its backups, independently of the platform.
 
