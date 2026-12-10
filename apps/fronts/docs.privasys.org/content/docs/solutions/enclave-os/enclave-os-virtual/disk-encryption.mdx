@@ -1,6 +1,6 @@
 ---
 title: Disk Encryption
-description: LUKS2+AEAD encryption for the OS data partition and per-container volumes in Enclave OS Virtual, with Enclave Vaults key distribution and legacy BYOK.
+description: LUKS2+AEAD encryption for the OS data partition and per-container volumes in Enclave OS Virtual, with every key held on Enclave Vaults.
 ---
 
 Enclave OS Virtual encrypts all persistent data at rest using LUKS2 with authenticated encryption (AEAD). The disk has two encrypted regions with independent keys, and the encryption status is attested in every RA-TLS certificate.
@@ -10,13 +10,13 @@ Enclave OS Virtual encrypts all persistent data at rest using LUKS2 with authent
 | Partition | Size | Purpose | Encryption |
 |-----------|------|---------|------------|
 | **OS data** (`/data`) | Dedicated disk | CA certificate and key, manager configuration | LUKS2+AEAD, key held by [Enclave Vaults](/solutions/enclave-vaults/overview) (legacy: BYOK) |
-| **Container volumes** | Dedicated disk | Per-container writable storage | LUKS2+AEAD per LVM logical volume, independent key per container |
+| **Container volumes** | Dedicated disk | Per-container writable storage | LUKS2+AEAD per LVM logical volume, independent key per container, held by Enclave Vaults |
 
 The two regions use separate keys. A compromise of one container's volume key does not expose the OS data partition or any other container's data.
 
 ## OS Data Partition
 
-The `/data` key is a data encryption key held as **Shamir shares on the Enclave Vaults constellation** — it is generated inside the enclave, never exists outside TEE memory, and nothing secret is stored in instance metadata or on the host. At boot, before the data mount:
+The `/data` key is a data encryption key held as **Shamir shares on the Enclave Vaults constellation**. It is generated inside the enclave, never exists outside TEE memory, and nothing secret is stored in instance metadata or on the host. At boot, before the data mount:
 
 1. On the very first boot, the machine redeems a single-use, operator-pre-approved bootstrap token with a fresh TDX quote whose measurements must match the approved Enclave OS release. It then generates the key in-enclave, splits it onto the vault constellation, and formats the partition with LUKS2+AEAD.
 2. On every later boot, a non-secret locator stored in the LUKS2 header points at the constellation; the machine authenticates with a fresh TDX quote, reconstructs the key from its shares over mutual RA-TLS, and opens the volume. No human is involved.
@@ -28,19 +28,21 @@ This means a remote verifier can check the RA-TLS certificate's OID `3.1` extens
 
 Each container receives an independent **LVM logical volume** with its own LUKS2+AEAD encryption key. Keys are never shared between containers and never stored on the OS data partition. They are held only in TEE-encrypted memory at runtime.
 
-| Key source | Mechanism |
-|------------|----------|
-| **BYOK** | A per-container key provided in the `POST /api/v1/containers` request |
-| **Enclave Vaults** | The key is fetched from the [Enclave Vaults](/solutions/enclave-vaults/overview) constellation via mutual RA-TLS |
+Every volume key is held on the [Enclave Vaults](/solutions/enclave-vaults/overview) constellation as Shamir shares. The key never travels in a container load request: the request names only the key's handle, and the launcher rebuilds the key from the vaults. Who creates the key depends on the app:
 
-When a container load request includes a BYOK key, the launcher:
+| Key provider | Who creates the key | Where it is held |
+|--------------|---------------------|------------------|
+| **Platform** (default) | The enclave, on the app's first deployment | On the vault constellation only |
+| **Your own key** (`--key-provider byok`) | You, with `privasys apps key create --out <file>`, before the first deployment | On the vault constellation, and in the file you keep |
 
-1. Creates a new LVM logical volume on the container volumes partition.
-2. Formats it with LUKS2+AEAD using the provided key.
-3. Mounts it at the container's designated volume path.
-4. Embeds `"byok:<fingerprint>"` in OID `1.3.6.1.4.1.65230.6.1` of that container's RA-TLS certificate.
+With your own key, the CLI splits the key onto the vault constellation and writes your copy to a local file. The vaults release the shares only to the app's approved measurements, so the platform's operator never handles the key. Your copy lets you recover the app's data, and its backups, independently of the platform.
 
-When the key source is Enclave Vaults, the launcher establishes a mutual RA-TLS connection to the vault constellation, authenticates using the VM's own RA-TLS certificate, and retrieves the data encryption key. The vault verifies the VM's attestation before releasing the key, creating a mutual trust chain: the VM proves its identity to the vault, and the vault proves its identity to the VM.
+When a container with storage is loaded, the launcher:
+
+1. Connects to the vault constellation over mutual RA-TLS, authenticating with a fresh TDX quote. The vaults check the VM's measurements, and the app's approved measurements, before releasing their shares; the VM checks the vaults' attestation in turn.
+2. Rebuilds the key from the shares and creates or opens the container's LVM logical volume with LUKS2+AEAD.
+3. Mounts it at the container's `/data`.
+4. Embeds `"vault:<handle>"` in OID `1.3.6.1.4.1.65230.6.1` of that container's RA-TLS certificate.
 
 ## LUKS2 with AEAD
 
@@ -58,7 +60,7 @@ The trade-off is that online resize is not supported. The `--integrity aead` mod
 
 [Enclave Vaults](/solutions/enclave-vaults/overview) provides hardware-isolated key storage inside SGX enclaves. When used as the key source for Enclave OS Virtual:
 
-1. The operator stores data encryption keys in the Enclave Vaults constellation using [Shamir secret sharing](/solutions/enclave-vaults/overview). Each key is split across multiple vault nodes; no single node holds the complete key.
+1. Each data encryption key is created inside the enclave, or by the app's owner with the CLI, and stored on the Enclave Vaults constellation using [Shamir secret sharing](/solutions/enclave-vaults/overview). Each key is split across multiple vault nodes; no single node holds the complete key.
 2. At container load time, the workload launcher connects to the vault constellation via mutual RA-TLS.
 3. The vaults verify the VM's RA-TLS certificate and the TDX quote it presents through the evidence exchange (checking the RTMR measurements and dm-verity root hash) before releasing key shares.
 4. The launcher reconstructs the key from the shares and uses it to open or format the container's LUKS2 volume.
@@ -72,10 +74,12 @@ The encryption key origin is embedded in RA-TLS certificates at two levels:
 | Level | OID | Value |
 |-------|-----|-------|
 | Platform (OS data partition) | `1.3.6.1.4.1.65230.3.1` | `"vault:<handle>"` or `"byok:<fingerprint>"` |
-| Per-container (volume) | `1.3.6.1.4.1.65230.6.1` | `"vault:<handle>"` or `"byok:<fingerprint>"` |
+| Per-container (volume) | `1.3.6.1.4.1.65230.6.1` | `"vault:<handle>"` |
 
 A client verifying the RA-TLS certificate can confirm:
 
 - Whether data at rest is encrypted.
-- How the key is held: on the Enclave Vaults constellation and gated on the machine's attested identity (`vault:` — the handle names the exact key), or operator-provided (legacy BYOK).
-- The SHA-256 fingerprint of the key (for BYOK), allowing the client to confirm the expected key is in use without revealing the key itself.
+- How the key is held: on the Enclave Vaults constellation and gated on the attested identity (`vault:`, where the handle names the exact key and its generation), or, for the OS data partition of legacy machines only, operator-provided (`byok:`).
+- For a legacy `byok:` data partition, the SHA-256 fingerprint of the key, which confirms the expected key is in use without revealing it.
+
+A container's certificate names its key by handle and carries no fingerprint of the key, including when you created the key yourself.
