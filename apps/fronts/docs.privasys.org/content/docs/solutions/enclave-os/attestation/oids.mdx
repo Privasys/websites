@@ -73,12 +73,16 @@ Configuration of one workload, including the app-defined sub-arc.
 
 ## Arc 6, Workload keys and state
 
-Key source and authenticated state of one workload.
+Key source, exportability, storage and authenticated state of one workload.
+
+A reader that finds a value it does not know, at `6.2` or anywhere else, shows it as unknown. Runtimes released before `6.2` became Workload Key Exportable published Workload Storage there as UTF-8 text, which is never a valid DER BOOLEAN, so a strict reader shows it as unknown.
 
 | OID | Name | Encoding | Mini | Virtual | v1 |
 |-----|------|----------|------|---------|----|
 | `6.1` | Workload Key Source | UTF-8 string, `"byok:<fingerprint>"`, `"generated"` or `"vault:<path>"` | yes | yes | 3.4 |
-| `6.2` | Workload State Root | reserved, mirrors `3.2` for per-workload authenticated stores | no | no | new |
+| `6.2` | Workload Key Exportable | DER BOOLEAN, exactly `01 01 FF` (a person may export the workload's key) or `01 01 00` (no person can export it). Read by the runtime from the key's policy, as the vaults answer it to the enclave, for the key generation it opened. Absent when no key is attached or the read failed: absent means unknown, never "not exportable". | yes | yes | new |
+| `6.3` | Workload State Root | reserved, mirrors `3.2` for per-workload authenticated stores | no | no | new |
+| `6.4` | Workload Storage | UTF-8, a comma-separated list of what durable storage the runtime attached, never what the app claims: `volume`, `holder-folders`, `immutable-root`. Omitted for a plain volume. | no | yes | new |
 
 ## Arc 7, Trust relationships
 
@@ -88,6 +92,8 @@ Pinned relationships between enclaves. See [Attested Dependencies](/solutions/en
 |-----|------|----------|------|---------|----|
 | `7.1` | Attested Dependency Set | Canonical encoding of the workload's **direct** dependency identities (per entry: app id, allowed measurements, required OIDs, folded identity). Written by the runtime, never the app. | yes | yes | 6.1 |
 | `7.2` | Allowed Callers | reserved, enforced from the management database today | no | no | new |
+| `7.3` | Attested App Policy | 8 bytes of big-endian sequence number, then the SHA-256 of the owner-approved policy document the workload enforces. Written by the runtime, never the app. A client compares it with the document the owner last signed, so a rolled-back policy is visible. | no | yes | new |
+| `7.4` | Direct Domain Keys | UTF-8 lines `<hostname> sha256:<hex SHA-256 of the SubjectPublicKeyInfo>`, sorted and newline-joined: each direct domain of the workload and the key of the certificate it serves. Written by the runtime. | no | yes | new |
 
 ## Arc 8, Evidence types
 
@@ -154,10 +160,14 @@ A GPU workload answers with `tee: "tdx-gpu"`: a TDX quote plus a `gpu_evidence` 
 |       +-- 5.4.7                    Tools digest (Confidential AI)
 +-- 6.*                              Workload keys and state
 |   +-- 6.1                          Workload key source
-|   +-- 6.2                          Workload state root (reserved)
+|   +-- 6.2                          Workload key exportable
+|   +-- 6.3                          Workload state root (reserved)
+|   +-- 6.4                          Workload storage
 +-- 7.*                              Trust relationships
 |   +-- 7.1                          Attested dependency set
 |   +-- 7.2                          Allowed callers (reserved)
+|   +-- 7.3                          Attested app policy
+|   +-- 7.4                          Direct domain keys
 +-- 8.*                              Evidence types (never certificate extensions)
     +-- 8.1                          Intel SGX DCAP quote
     +-- 8.2                          Intel TDX DCAP quote

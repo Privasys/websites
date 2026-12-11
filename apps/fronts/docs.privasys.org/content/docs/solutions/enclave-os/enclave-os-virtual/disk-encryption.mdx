@@ -42,7 +42,7 @@ When a container with storage is loaded, the launcher:
 1. Connects to the vault constellation over mutual RA-TLS, authenticating with a fresh TDX quote. The vaults check the VM's measurements, and the app's approved measurements, before releasing their shares; the VM checks the vaults' attestation in turn.
 2. Rebuilds the key from the shares and creates or opens the container's LVM logical volume with LUKS2+AEAD.
 3. Mounts it at the container's `/data`.
-4. Embeds `"vault:<handle>"` in OID `1.3.6.1.4.1.65230.6.1` of that container's RA-TLS certificate.
+4. Embeds `"vault:<handle>"` in OID `1.3.6.1.4.1.65230.6.1` of that container's RA-TLS certificate, and at OID `1.3.6.1.4.1.65230.6.2` whether any person may export the key, read from the key's own policy on the vaults.
 
 ## LUKS2 with AEAD
 
@@ -75,6 +75,7 @@ The encryption key origin is embedded in RA-TLS certificates at two levels:
 |-------|-----|-------|
 | Platform (OS data partition) | `1.3.6.1.4.1.65230.3.1` | `"vault:<handle>"` or `"byok:<fingerprint>"` |
 | Per-container (volume) | `1.3.6.1.4.1.65230.6.1` | `"vault:<handle>"` |
+| Per-container (volume) | `1.3.6.1.4.1.65230.6.2` | DER BOOLEAN: whether a person may export the key. Absent when unknown |
 
 A client verifying the RA-TLS certificate can confirm:
 

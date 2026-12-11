@@ -46,7 +46,7 @@ The key that opens an application's encrypted storage is held in the vault so th
 
 - **While a container application runs,** the platform renews this key for it once it is 60 days old. The renewed key opens the same storage: nothing is re-encrypted, and a bring-your-own-key owner's file stays valid.
 - **A WASM application's key** is renewed by its owner with `privasys apps migrate-constellation <app>`, which re-creates it on the active constellation.
-- **A stopped application is not renewed.** If its key expires while it is stopped, its storage can no longer be opened by the platform. Start an application you want to keep before its key is 90 days old. An application created with your own key (`--key-provider byok`, see `privasys apps key`) can always be recovered from the copy you hold; for any other, `privasys apps export-key` writes the key to a local file you keep.
+- **A stopped application is not renewed.** If its key expires while it is stopped, its storage can no longer be opened by the platform. Start an application you want to keep before its key is 90 days old. An application created with your own key (`--key-provider byok`, see `privasys apps key`) can always be recovered from the copy you hold. For an application whose key was created exportable (`--exportable`), its owner and the members they chose can write the key to a local file with `privasys apps export-key`; by default no person can export an application key.
 - A new version of the application gets the key only after the owner approves its measurement, see [Approving a new measurement](/solutions/enclave-vaults/access-control#approving-a-new-measurement).
 
 ## Constellations: when the vault itself is upgraded
