@@ -3,6 +3,7 @@
     "defaultOpen": false,
     "pages": [
         "web-app-surfaces",
-        "enclave-upgrade"
+        "enclave-upgrade",
+        "your-own-key"
     ]
 }

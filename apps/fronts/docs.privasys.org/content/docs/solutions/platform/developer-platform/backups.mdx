@@ -116,7 +116,7 @@ kopia snapshot list --all
 kopia snapshot restore <snapshot-id> ./restored
 ```
 
-The keys alone are useless without the app key, and the app key alone needs storage access: keep them apart. If you rotate the app key (`privasys apps key rotate`), the repository opens with the new key; a point-in-time view from before the rotation needs the old one.
+The keys alone are useless without the app key, and the app key alone needs storage access: keep them apart. If you rotate the app key (`privasys apps key rotate`), the repository opens with the new key; a point-in-time view from before the rotation needs the old one. The [Your own storage key](/tutorials/your-own-key) tutorial walks the key's whole life: creating it, keeping and checking your copy, a test restore, and rotation.
 
 ## Pricing
 
