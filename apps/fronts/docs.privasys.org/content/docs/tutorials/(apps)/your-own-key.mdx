@@ -15,7 +15,7 @@ Every example runs on Linux, or in WSL on Windows. It assumes the [CLI](/solutio
 
 Your key exists in two places, and the platform holds it in neither:
 
-- **On the vaults.** The CLI splits the key into shares on the [Enclave Vaults](/solutions/enclave-vaults/overview) constellation. The vaults release the shares only to versions of your app whose measurements you approved, and the enclave rebuilds the key in its own memory. See [Disk encryption](/solutions/enclave-os/enclave-os-virtual/disk-encryption/#per-container-encrypted-volumes).
+- **On the vaults.** The CLI splits the key into shares on the [Enclave Vaults](/solutions/enclave-vaults/overview) constellation. The vaults release the shares only to the version you named when you created the key, and to later versions whose measurements you approve, and the enclave rebuilds the key in its own memory. See [Disk encryption](/solutions/enclave-os/enclave-os-virtual/disk-encryption/#per-container-encrypted-volumes).
 - **With you.** The CLI writes your copy to a file before it sends anything. That copy lets you open your backups with open-source tools alone, even if the vaults are ever lost.
 
 Your copy is not used while the app runs. You need it only to check it, to restore without Privasys, or to recover after a disaster. Keep it offline.
@@ -25,7 +25,7 @@ Your copy is not used while the app runs. You need it only to check it, to resto
 | Your key file only | Nothing: they also need access to your backups' storage |
 | Read-only backup keys only | Nothing: the backups are encrypted under your key |
 | Both | Read your backups: keep them apart |
-| The vault shares | Nothing: the vaults release them only to your approved measurements |
+| The vault shares | Nothing: the vaults release them only to the version you named when you created the key, and to later versions whose measurements you approve |
 | Ownership of the app | Export a copy of the key with `privasys apps export-key`: choose the app's owners as carefully as the people who hold your copy |
 
 ## Step 1: Prepare the media for your copy
@@ -64,7 +64,7 @@ privasys apps key create my-app --version <version-id> --enclave <enclave-id> --
 
 The command prints the key's handle on the vaults and its **fingerprint**, for example `sha256:_VYLDtD__HHj0clLPA-sQHyHBbohaZ9KMu-U9zYJmqI`. Record the fingerprint with your copy: it identifies the key without revealing it.
 
-**What happens underneath.** The CLI splits the key into Shamir shares, one per vault, and stores them under a policy that releases them only to the version you named, running on that enclave. You approve that policy in the Privasys Wallet. On the first deployment, the enclave proves its measurements to the vaults with a fresh hardware quote, collects enough shares to rebuild the key in its own memory, and formats the app's volume with it. The key never passes through the control plane.
+**What happens underneath.** The platform writes the key's policy: it names you as owner and releases the key only to the version you named, on that enclave. The grant to create the key is bound to your CLI's own key, so only your CLI can create it. The CLI splits the key into Shamir shares and sends them straight to the vaults. On the first deployment, the enclave proves its measurements to the vaults with a fresh hardware quote, collects enough shares to rebuild the key in its own memory, and formats the app's volume with it. The key never passes through the control plane.
 
 Then deploy the version the key authorises:
 
