@@ -89,7 +89,7 @@ The `RequestContext` passed to each module's `handle()` method includes the DER-
 In Virtual, mutual RA-TLS is switched on for an app when its owner sets **allowed callers** (`privasys apps allowed-callers`), the list of attested apps it recognises.
 
 1. Caddy asks for a client certificate on connections that offer the `privasys-ratls/1` ALPN, and verifies its chain and extensions at the handshake.
-2. The client's `present` evidence goes to the in-enclave manager, which verifies the quote through the attestation server and matches the caller against the allowed callers: the app id in its certificate, then its measurements and OIDs. The verdict is recorded for that connection and stays current for a few minutes, after which the client attests again.
+2. The client's `present` evidence goes to the in-enclave manager, which verifies the quote through the attestation server and matches the caller against the allowed callers: the app id in its certificate, then its measurements and OIDs. The verdict is recorded for that connection and stays current for 6 minutes, after which the client attests again.
 3. On every request the manager removes any `X-Privasys-Peer-*` header the client sent. For a caller with a current verdict it sets `X-Privasys-Peer-Verified: true`, `X-Privasys-Peer-App-Id`, `X-Privasys-Peer-Image-Digest` and `X-Privasys-Peer-Measurement`. A caller that presented a certificate without a current verdict, or whose app is not an allowed caller, is refused with `403`.
 
 A request with no client certificate is not refused: the same hostname serves browsers, whose connections the gateway terminates and opens again inward without one. It reaches the container as an anonymous request with no peer headers. A container that requires attested callers therefore checks `X-Privasys-Peer-Verified` and the peer's app id, and never trusts the caller's word. See [Connecting to an app](/solutions/platform/developer-platform/connecting#calling-another-app) for the headers and for how a container calls another app.
@@ -98,19 +98,19 @@ The connection tag `X-Privasys-Attestation` (`none`, `deterministic` or `challen
 
 #### Your own attestation server
 
-By default the manager verifies callers' quotes with the Privasys attestation server. An owner who wants that decision to rest on their own verifier names it in the allowed callers:
+The manager always verifies callers' quotes with the Privasys attestation servers, the ones fixed in the runtime image. An owner who also wants that decision to rest on their own verifier adds it in the allowed callers:
 
 ```bash
 privasys apps allowed-callers my-app --data @callers.json --attestation-server https://as.example.com/verify
 ```
 
-The callers' quotes for that app are then sent to your server, and every other app on the host keeps its own choice. Your server answers the same API as the [Privasys attestation server](https://github.com/Privasys/attestation-server) (a `POST` with the quote, answered with the verdict and the platform identity), so you can run that server yourself. The manager calls it the way a careful client calls any outside service:
+The callers' quotes for that app are then sent to your server as well as to the Privasys servers, and a caller is admitted only when every one of them verifies it. Your server is added, never put in the place of the Privasys servers, and every other app on the host keeps its own choice. Your server answers the same API as the [Privasys attestation server](https://github.com/Privasys/attestation-server) (a `POST` with the quote, answered with the verdict and the platform identity), so you can run that server yourself. The manager calls it the way a careful client calls any outside service:
 
 - an `https` URL on a public host name, reached on a public address, with no redirect followed;
 - no credential is sent, so your server sees only the quote;
 - a verdict is expected within ten seconds, and an answer up to 1 MiB.
 
-If the server is unreachable, busy or answers anything other than a valid verdict, the caller is refused, so the outcome always comes from the verifier you chose. The runtime keeps the server's verdicts for your app alone and starts afresh when you name another server.
+If any of these servers is unreachable, busy or answers anything other than a valid verdict, the caller is refused, so no caller is admitted without the verifier you chose. The runtime keeps the server's verdicts for your app alone and starts afresh when you name another server.
 
 Your callers' quotes, including the identity of the machine they run on, go to the server you name. Callers that already trust you with their requests usually accept that; name a server they can trust too.
 

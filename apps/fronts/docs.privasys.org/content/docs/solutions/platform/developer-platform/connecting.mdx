@@ -74,7 +74,7 @@ An app calls another app over mutual RA-TLS: both sides prove what they run. You
 On the receiving side:
 
 - The owner names the apps that are recognised as attested callers with **allowed callers** (`privasys apps allowed-callers`). A caller that presents a certificate must also present current evidence, or it is refused.
-- The callers' quotes are verified by the Privasys attestation server, or by the owner's own with `--attestation-server` (see [your own attestation server](/solutions/enclave-os/attestation/mutual-ra-tls#your-own-attestation-server)).
+- The callers' quotes are verified by the Privasys attestation servers, and also by the owner's own when they add one with `--attestation-server` (see [your own attestation server](/solutions/enclave-os/attestation/mutual-ra-tls#your-own-attestation-server)). Every one of them must verify a caller.
 - The list does not keep other clients out: the same hostname serves browsers and RA-TLS clients, so a caller without a certificate still arrives, as an anonymous request with no `X-Privasys-Peer-*` headers. A route meant for attested apps only must check for them.
 - Your app reads the caller from `X-Privasys-Peer-App-Id` and `X-Privasys-Peer-Image-Digest`, and acts on it only when `X-Privasys-Peer-Verified` is `true`.
 
