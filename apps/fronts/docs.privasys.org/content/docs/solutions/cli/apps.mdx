@@ -22,6 +22,8 @@ For an `upload` app, send the module with `privasys apps upload <app> <file.wasm
 
 For apps that store user data, request encrypted storage at create time with `--storage`. The volume's data key is generated inside the confidential hardware and is [owned by you](#upgrades-and-data-keys).
 
+By default no person can export the key, not even you. Add `--exportable` to let you and members of your team you choose export it with `apps export-key`, or create the key yourself with `--key-provider byok` and keep your own copy. Choose one of the two if you need to recover the data should its vaults ever be lost: a key that is neither exportable nor your own can only be opened by the app, through its vaults. The choice is fixed when the key is created.
+
 ### The container contract
 
 Any container runs confidentially if it follows three rules:
