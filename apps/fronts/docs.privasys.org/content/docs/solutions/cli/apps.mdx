@@ -167,7 +167,7 @@ This needs CLI v0.75.0 or later. The MCP tools cannot accept it for you.
 
 ## Backups
 
-[Backups](/solutions/platform/developer-platform/backups/) are for apps created with `--storage --key-provider byok`: the enclave encrypts every restore point under an app key that you create and keep.
+[Backups](/solutions/platform/developer-platform/backups/) are for apps created with `--storage --key-provider byok`: the enclave encrypts every restore point under an app key that you create and keep. See the [Your own storage key](/tutorials/your-own-key) tutorial for the key's whole life.
 
 ```sh
 privasys apps key create my-app --version <version-id> --enclave <enclave-id> --out my-app.key
