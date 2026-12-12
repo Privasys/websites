@@ -67,9 +67,14 @@ Configuration of one workload, including the app-defined sub-arc.
 | `5.2` | Workload Configuration Hash | 32 bytes, runtime-stamped hash of the workload configuration | yes | yes | 3.5 |
 | `5.3` | Reserved | reserved | no | no | new |
 | `5.4.<n>` | App-Defined Extensions | Sub-arc for workload-supplied extensions, installed at runtime via the SDK (`set-attestation-extension`) or pinned at deploy time (for example attested environment variables). Open-ended by design; the root `5.4` never carries a value. | yes | yes | 3.5.\<n\> |
-| `5.4.3` | Clock Key Digest | app-defined, 32 bytes, SHA-256 of the platform monitor's Ed25519 clock key; published only by the instance that runs the platform clock (see [Trusted Time](/solutions/enclave-os/trusted-time#the-monitors-key)) | no | yes | new |
+| `5.4.1` | App-defined, meaning per app | app-defined, 32 bytes; in use with different meanings by different apps, so a reader that acts on it first checks the app id (`4.1`) | no | yes | new |
+| `5.4.2` | App-defined, meaning per app | app-defined, 32 bytes; same rule as `5.4.1` | no | yes | new |
+| `5.4.3` | Statement Signing Key Hash | app-defined, 32 bytes, SHA-256 of the SubjectPublicKeyInfo (DER) of the app's classical statement-signing key. Until the platform monitor moves to `5.4.10`, on the monitor's app `5.4.3` is its clock key instead (see [Trusted Time](/solutions/enclave-os/trusted-time#the-monitors-key)), so a reader never treats the monitor's `5.4.3` as a statement key | no | yes | new |
+| `5.4.4` | Post-Quantum Statement Signing Key Hash | app-defined, 32 bytes, SHA-256 of the raw 1,952-byte ML-DSA-65 public key of the app's statement-signing key | no | yes | new |
 | `5.4.5` | Model Digest | app-defined, 32 bytes (Confidential AI) | no | yes | 3.5.5 |
 | `5.4.7` | Tools Digest | app-defined, 32 bytes (Confidential AI) | no | yes | 3.5.7 |
+| `5.4.9` | Policy Digest | app-defined, 32 bytes, SHA-256 of the workload's active service-ceiling policy document | no | yes | new |
+| `5.4.10` | Platform Clock Key Hash | app-defined, 32 bytes, SHA-256 of the raw 32-byte Ed25519 public key that signs the platform clock. Any app can write the `5.4` sub-arc, so this holds only on an app the platform granted the clock-monitor right: a reader checks the app id (`4.1`) and that right first | no | yes | new |
 
 ## Arc 6, Workload keys and state
 
@@ -155,9 +160,14 @@ A GPU workload answers with `tee: "tdx-gpu"`: a TDX quote plus a `gpu_evidence` 
 |   +-- 5.2                          Workload configuration hash
 |   +-- 5.3                          Reserved
 |   +-- 5.4                          App-defined sub-arc (root carries no value)
-|       +-- 5.4.3                    Clock key digest (platform monitor)
+|       +-- 5.4.1                    Meaning per app
+|       +-- 5.4.2                    Meaning per app
+|       +-- 5.4.3                    Statement signing key hash
+|       +-- 5.4.4                    Post-quantum statement signing key hash
 |       +-- 5.4.5                    Model digest (Confidential AI)
 |       +-- 5.4.7                    Tools digest (Confidential AI)
+|       +-- 5.4.9                    Policy digest
+|       +-- 5.4.10                   Platform clock key hash
 +-- 6.*                              Workload keys and state
 |   +-- 6.1                          Workload key source
 |   +-- 6.2                          Workload key exportable

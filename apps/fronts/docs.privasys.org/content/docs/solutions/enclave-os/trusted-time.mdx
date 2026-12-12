@@ -104,7 +104,7 @@ On TDX the manager measures each round trip on the guest's monotonic clock and r
 
 ## The monitor's key
 
-The monitor signs floors and incident receipts with an Ed25519 key derived from its sealed master secret. SHA-256 of the public key is published in the monitor's attested RA-TLS certificate at OID `1.3.6.1.4.1.65230.5.4.3` (see the [OID scheme](/solutions/enclave-os/attestation/oids)). The platform accepts a monitor key only after it has verified, over an attested connection, that the monitor's certificate carries that hash, then delivers the key to every runtime, which pins it.
+The monitor signs floors and incident receipts with an Ed25519 key derived from its sealed master secret. SHA-256 of the public key is published in the monitor's attested RA-TLS certificate at OID `1.3.6.1.4.1.65230.5.4.3` (see the [OID scheme](/solutions/enclave-os/attestation/oids)). It is moving to `5.4.10`, the slot the OID scheme registers for the platform clock key, because `5.4.3` is the statement-signing key hash of every other app: the monitor will publish both while the platform switches, then only `5.4.10`. The platform accepts a monitor key only after it has verified, over an attested connection, that the monitor's certificate carries that hash, then delivers the key to every runtime, which pins it.
 
 The monitor keeps its own time from the same NTS servers, measured against its monotonic clock, so its host cannot steer the floors it signs either.
 
