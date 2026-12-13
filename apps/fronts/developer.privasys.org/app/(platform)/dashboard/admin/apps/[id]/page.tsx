@@ -180,6 +180,32 @@ export default function AdminAppDetailPage() {
             await adminDeleteApp(session.accessToken, id);
             router.push('/dashboard/admin');
         } catch (e) {
+            // 409: a live host did not confirm the container stopped. Forcing is
+            // a separate decision, named as such, and never the default.
+            if ((e as { status?: number }).status === 409 && e instanceof Error) {
+                const force = await confirm({
+                    title: `Delete ${app.name} while its container may still run?`,
+                    body: <>
+                        <p>{e.message}</p>
+                        <p>Forcing removes the app from the platform, but the container may keep running on those hosts until they unload it.</p>
+                    </>,
+                    confirmLabel: 'Force delete', danger: true
+                });
+                if (!force) {
+                    setError(e.message);
+                    setActionLoading(null);
+                    return;
+                }
+                try {
+                    const res = await adminDeleteApp(session.accessToken, id, true);
+                    await confirm({ title: 'App deleted (forced)', body: res?.message ?? 'The app was deleted.', confirmLabel: 'OK' });
+                    router.push('/dashboard/admin');
+                } catch (fe) {
+                    setError(fe instanceof Error ? fe.message : 'Delete failed');
+                    setActionLoading(null);
+                }
+                return;
+            }
             setError(e instanceof Error ? e.message : 'Delete failed');
             setActionLoading(null);
         }

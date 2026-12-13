@@ -2263,8 +2263,12 @@ export function adminStopDeployment(token: string, appId: string, deploymentId: 
     });
 }
 
-export function adminDeleteApp(token: string, id: string): Promise<void> {
-    return request<void>(`/api/v1/admin/apps/${encodeURIComponent(id)}`, token, {
+/** Deletes an app as admin. The control plane answers 409 when a live host
+ *  did not confirm the container stopped; force deletes it anyway, and is
+ *  sent only after the admin has confirmed that separately. */
+export function adminDeleteApp(token: string, id: string, force = false): Promise<{ message?: string } | undefined> {
+    const q = force ? '?force=true' : '';
+    return request<{ message?: string } | undefined>(`/api/v1/admin/apps/${encodeURIComponent(id)}${q}`, token, {
         method: 'DELETE'
     });
 }
