@@ -19,7 +19,7 @@
  *   E2E_TOKEN          — skip the OIDC dance, use this JWT directly (for debugging)
  *   E2E_IDENTITY_FILE  — override the persisted-identity path
  */
-import { type Page, type BrowserContext } from '@playwright/test';
+import { type Page } from '@playwright/test';
 import { createHash, randomBytes } from 'crypto';
 import * as path from 'path';
 
@@ -226,29 +226,9 @@ async function fetchToken(): Promise<string> {
 }
 
 /**
- * Inject the e2e token into a browser context as the privasys_session cookie.
- */
-export async function injectAuthCookies(context: BrowserContext): Promise<void> {
-    const token = await fetchToken();
-    const portalDomain = new URL(BASE_URL).hostname;
-
-    await context.addCookies([
-        {
-            name: 'privasys_session',
-            value: token,
-            domain: portalDomain,
-            path: '/',
-            httpOnly: false,
-            secure: true,
-            sameSite: 'Lax'
-        }
-    ]);
-}
-
-/**
  * Mock the AuthFrame's frame at privasys.id/auth/ so the SDK receives a
- * fake session via postMessage. The injected cookie above is what the
- * portal's API routes actually verify against the IdP JWKS.
+ * fake session via postMessage. The portal keeps the session in memory
+ * only and sends it as a bearer token; it sets no cookie.
  */
 export async function mockAuthFrame(page: Page): Promise<void> {
     const token = await fetchToken();
@@ -351,10 +331,9 @@ export async function accountHeader(): Promise<Record<string, string>> {
     return id ? { 'X-Privasys-Account': id } : {};
 }
 
-/** Full auth setup for a page: inject cookies, mock the AuthFrame iframe,
+/** Full auth setup for a page: mock the AuthFrame iframe
  *  and open the portal in the suite's account (as the switcher would). */
 export async function setupAuth(page: Page): Promise<void> {
-    await injectAuthCookies(page.context());
     await mockAuthFrame(page);
     const id = await getAccountId();
     if (id) {

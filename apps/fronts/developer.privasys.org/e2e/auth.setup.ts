@@ -10,7 +10,7 @@
 import { test as setup, expect } from '@playwright/test';
 import path from 'path';
 import fs from 'fs';
-import { injectAuthCookies, mockAuthFrame } from './e2e-auth';
+import { mockAuthFrame } from './e2e-auth';
 
 const stateFile = path.join(__dirname, '.auth', 'state.json');
 
@@ -20,8 +20,7 @@ setup('inject auth token', async ({ page }) => {
     // Ensure .auth directory exists
     fs.mkdirSync(path.dirname(stateFile), { recursive: true });
 
-    // Inject the token cookie and mock the AuthFrame iframe
-    await injectAuthCookies(page.context());
+    // Mock the AuthFrame iframe: the SDK hands the portal the token
     await mockAuthFrame(page);
 
     // Navigate to verify the token works

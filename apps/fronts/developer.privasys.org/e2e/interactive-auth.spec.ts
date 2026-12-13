@@ -224,12 +224,11 @@ async function assertAuthSuccess(
     // Option B: The portal loaded the dashboard content
     const onDashboard = page.url().includes('/dashboard');
 
-    // Option C: A session cookie / token exists
+    // Option C: a session token is stored
     const hasSession = await page
         .evaluate(() => {
             try {
-                return document.cookie.includes('session') ||
-                    !!sessionStorage.getItem('privasys_session') ||
+                return !!sessionStorage.getItem('privasys_session') ||
                     !!localStorage.getItem('privasys_session');
             } catch { return false; }
         })
