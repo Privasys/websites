@@ -1564,6 +1564,20 @@ export interface BillingLedgerPeriod {
     added: number;
     removed: number;
     by_reason: Record<string, number>;
+    /** Spent per app id, or "-" + resource for usage about no app (volumes, backups, instances). */
+    by_app: Record<string, number>;
+}
+
+export interface BillingLedgerExport {
+    entries: BillingLedgerEntry[];
+    /** More rows exist than one export returns (100,000). */
+    truncated: boolean;
+}
+
+/** Every ledger row in [from, to), at most 400 days, for a download. */
+export function getBillingLedgerExport(token: string, from: Date, to: Date): Promise<BillingResult<BillingLedgerExport>> {
+    const q = `from=${encodeURIComponent(from.toISOString().replace(/\.\d{3}Z$/, 'Z'))}&to=${encodeURIComponent(to.toISOString().replace(/\.\d{3}Z$/, 'Z'))}`;
+    return billingRequest<BillingLedgerExport>(`/api/v1/billing/ledger/export?${q}`, token);
 }
 
 export type BillingPeriodUnit = 'day' | 'week' | 'month';

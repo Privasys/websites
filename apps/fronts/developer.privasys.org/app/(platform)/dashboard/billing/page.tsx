@@ -6,9 +6,10 @@ import {
     getAccount,
     getBillingBalance,
     getBillingUsage,
-    getBillingLedger,
+    getBillingLedgerExport,
     getBillingLedgerPeriods,
     getBillingSubscription,
+    listApps,
     startMembershipCheckout,
     startCreditsCheckout,
     openBillingPortal,
@@ -18,7 +19,7 @@ import type {
     AccountRole,
     BillingBalance,
     BillingUsage,
-    BillingLedger,
+    BillingUsageResource,
     BillingLedgerEntry,
     BillingLedgerPeriod,
     BillingLedgerPeriods,
@@ -26,6 +27,8 @@ import type {
     BillingSubscription
 } from '~/lib/api';
 import { notifyBalanceChanged } from '~/lib/use-balance';
+import { SpendChart } from '~/components/spend-chart';
+import { csvText } from '~/lib/csv';
 
 // 1 credit = £0.000001 (£1 = 1,000,000 credits). See pricing-plan.md §4.1.
 const CREDITS_PER_GBP = 1_000_000;
@@ -91,16 +94,63 @@ function reasonLabel(reason: string): string {
     return Object.hasOwn(REASON_LABEL, reason) ? REASON_LABEL[reason] : reason;
 }
 
-const UNIT_COUNT: Record<BillingPeriodUnit, number> = { day: 14, week: 12, month: 12 };
+/** How many days, weeks or months the spend table shows. */
+const PERIOD_COUNT = 5;
 
-function fmtDateTime(iso: string): string {
-    return new Date(iso).toLocaleString('en-GB', {
-        day: 'numeric',
-        month: 'short',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit'
-    });
+/** How a resource is counted: the unit shown and how many raw units make one. */
+function resourceUnit(resource: string): { unit: string; per: number } {
+    if (resource.startsWith('container_minute_')) return { unit: 'hours', per: 60 };
+    if (resource.startsWith('instance_hour_')) return { unit: 'hours', per: 1 };
+    if (resource.startsWith('storage_gb_hour_') || resource.startsWith('backup_storage_gb_hour_')) return { unit: 'GB-hours', per: 1 };
+    if (resource === 'storage_retained_gb_day') return { unit: 'GB-days', per: 1 };
+    if (resource === 'deploy') return { unit: 'deployments', per: 1 };
+    if (resource.startsWith('ai_') && resource.includes('_tokens_')) return { unit: 'tokens', per: 1 };
+    return { unit: 'units', per: 1 };
+}
+
+/** A usage line as quantity, unit price and total, in plain units. */
+function usageRow(r: BillingUsageResource): { qty: string; price: string } {
+    const { unit, per } = resourceUnit(r.resource);
+    const raw = r.quantity > 0 ? r.quantity : r.calls;
+    const qty = raw / per;
+    if (qty <= 0) return { qty: '—', price: '—' };
+    const unitPrice = r.credits / CREDITS_PER_GBP / qty;
+    const price = unitPrice >= 0.01
+        ? `£${unitPrice.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 4 })}`
+        : `£${unitPrice.toLocaleString('en-GB', { maximumSignificantDigits: 3 })}`;
+    const singular = unit === 'hours' ? 'hour' : unit === 'deployments' ? 'deployment' : unit === 'tokens' ? 'token' : unit === 'units' ? 'unit' : unit.replace(/s$/, '');
+    return {
+        qty: `${qty.toLocaleString('en-GB', { maximumFractionDigits: 1 })} ${unit}`,
+        price: `${price} per ${singular}`
+    };
+}
+
+/** "-storage_gb_hour_gcp_europe_west9" → "Volumes"; an app id → its name. */
+function spentOnLabel(key: string, apps: Record<string, string>): string {
+    if (key.startsWith('-')) {
+        const r = key.slice(1);
+        if (r.startsWith('storage_gb_hour_')) return 'Volumes';
+        if (r.startsWith('backup_storage_gb_hour_')) return 'Backups';
+        if (r.startsWith('instance_hour_')) return 'Dedicated instances';
+        return resourceLabel(r);
+    }
+    return Object.hasOwn(apps, key) ? apps[key] : `App ${key.slice(0, 8)}`;
+}
+
+function ledgerCsv(entries: BillingLedgerEntry[], apps: Record<string, string>): string {
+    const head = ['Start', 'End', 'Type', 'Reason', 'App', 'Detail', 'Credits', 'Amount (GBP)'];
+    const rows = entries.map((e) => [
+        e.period_start ?? e.ts,
+        e.period_end ?? e.ts,
+        Object.hasOwn(KIND_LABEL, e.kind) ? KIND_LABEL[e.kind] : e.kind,
+        e.reason ? reasonLabel(e.reason) : '',
+        e.app_id ? spentOnLabel(e.app_id, apps) : '',
+        fmtEntryDetail(e),
+        e.credits,
+        // A number, so a negative amount is never taken for a formula start.
+        Math.round(e.credits) / CREDITS_PER_GBP
+    ]);
+    return csvText([head, ...rows]);
 }
 
 function fmtPeriod(p: BillingLedgerPeriod, unit: BillingPeriodUnit): string {
@@ -108,14 +158,6 @@ function fmtPeriod(p: BillingLedgerPeriod, unit: BillingPeriodUnit): string {
     if (unit === 'month') return s.toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
     if (unit === 'week') return `Week of ${s.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}`;
     return s.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
-}
-
-/** A row that grows over time: "13 Dec 2026, 17:00 to 14 Dec 2026, 09:00". */
-function fmtEntryWhen(e: BillingLedgerEntry): string {
-    if (e.period_start && e.period_end && e.period_end !== e.period_start) {
-        return `${fmtDateTime(e.period_start)} to ${fmtDateTime(e.period_end)}`;
-    }
-    return fmtDateTime(e.period_end ?? e.ts);
 }
 
 /** What a growing row billed, such as "Container minutes (Confidential-Small) · 4,320". */
@@ -130,9 +172,13 @@ export default function BillingPage() {
     const [enabled, setEnabled] = useState(true);
     const [balance, setBalance] = useState<BillingBalance | null>(null);
     const [usage, setUsage] = useState<BillingUsage | null>(null);
-    const [ledger, setLedger] = useState<BillingLedger | null>(null);
     const [unit, setUnit] = useState<BillingPeriodUnit>('day');
     const [periods, setPeriods] = useState<BillingLedgerPeriods | null>(null);
+    const [chartDays, setChartDays] = useState<BillingLedgerPeriod[] | null>(null);
+    const [appNames, setAppNames] = useState<Record<string, string>>({});
+    const [exportDays, setExportDays] = useState(90);
+    const [exportBusy, setExportBusy] = useState(false);
+    const [exportMsg, setExportMsg] = useState('');
     const [subscription, setSubscription] = useState<BillingSubscription | null>(null);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState('');
@@ -154,17 +200,22 @@ export default function BillingPage() {
                 setLoading(false);
                 return;
             }
-            const [bal, use, led, sub] = await Promise.all([
+            const [bal, use, days, sub] = await Promise.all([
                 getBillingBalance(session.accessToken),
                 getBillingUsage(session.accessToken),
-                getBillingLedger(session.accessToken, 50),
+                getBillingLedgerPeriods(session.accessToken, 'day', 90),
                 getBillingSubscription(session.accessToken)
             ]);
             setEnabled(bal.enabled);
             setBalance(bal.data);
             setUsage(use.data);
-            setLedger(led.data);
+            setChartDays(days.data?.periods ?? null);
             setSubscription(sub);
+            // App names for the spend breakdown; a billing member who cannot
+            // list apps still sees short app ids.
+            listApps(session.accessToken)
+                .then((apps) => setAppNames(Object.fromEntries(apps.map((a) => [a.id, a.display_name || a.name]))))
+                .catch(() => {});
         } catch (e) {
             setError(e instanceof Error ? e.message : 'Failed to load billing');
         }
@@ -178,7 +229,7 @@ export default function BillingPage() {
     useEffect(() => {
         if (!session?.accessToken || !canView) return;
         let stale = false;
-        getBillingLedgerPeriods(session.accessToken, unit, UNIT_COUNT[unit])
+        getBillingLedgerPeriods(session.accessToken, unit, PERIOD_COUNT)
             .then((r) => {
                 if (!stale) setPeriods(r.data);
             })
@@ -189,6 +240,33 @@ export default function BillingPage() {
             stale = true;
         };
     }, [session?.accessToken, canView, unit]);
+
+    const downloadLedger = useCallback(async () => {
+        if (!session?.accessToken) return;
+        setExportBusy(true);
+        setExportMsg('');
+        try {
+            const to = new Date();
+            const from = new Date(to.getTime() - exportDays * 24 * 3600 * 1000);
+            const r = await getBillingLedgerExport(session.accessToken, from, to);
+            const entries = r.data?.entries ?? [];
+            const blob = new Blob([ledgerCsv(entries, appNames)], { type: 'text/csv;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `privasys-ledger-${from.toISOString().slice(0, 10)}-to-${to.toISOString().slice(0, 10)}.csv`;
+            a.click();
+            URL.revokeObjectURL(url);
+            setExportMsg(
+                r.data?.truncated
+                    ? `Downloaded the first ${entries.length.toLocaleString('en-GB')} rows; choose a shorter period for the rest.`
+                    : `Downloaded ${entries.length.toLocaleString('en-GB')} rows.`
+            );
+        } catch (e) {
+            setExportMsg(e instanceof Error ? e.message : 'The download failed.');
+        }
+        setExportBusy(false);
+    }, [session?.accessToken, exportDays, appNames]);
 
     const redirectTo = useCallback(
         async (action: string, fn: (token: string) => Promise<string | null>) => {
@@ -432,6 +510,21 @@ export default function BillingPage() {
                         </div>
                     </section>
 
+                    {/* Daily spend chart */}
+                    <section className="mt-8">
+                        <h2 className="text-lg font-medium">Daily spend</h2>
+                        <p className="mt-1 text-sm text-black/50 dark:text-white/50">The last 90 days (UTC). Hover a day for its breakdown.</p>
+                        {!chartDays || chartDays.every((d) => d.spent === 0) ? (
+                            <div className="mt-4 p-4 rounded-xl border border-black/10 dark:border-white/10 text-sm text-black/40 dark:text-white/40">
+                                No spend in the last 90 days.
+                            </div>
+                        ) : (
+                            <div className="mt-4 p-4 rounded-xl border border-black/10 dark:border-white/10">
+                                <SpendChart periods={chartDays} />
+                            </div>
+                        )}
+                    </section>
+
                     {/* Usage by resource */}
                     <section className="mt-8">
                         <h2 className="text-lg font-medium">Usage by resource</h2>
@@ -450,24 +543,27 @@ export default function BillingPage() {
                                     <thead className="bg-black/3 dark:bg-white/5 text-black/50 dark:text-white/50">
                                         <tr>
                                             <th className="text-left font-medium px-4 py-2">Resource</th>
-                                            <th className="text-right font-medium px-4 py-2">Calls</th>
-                                            <th className="text-right font-medium px-4 py-2">Credits</th>
-                                            <th className="text-right font-medium px-4 py-2">Cost</th>
+                                            <th className="text-right font-medium px-4 py-2">Quantity</th>
+                                            <th className="text-right font-medium px-4 py-2">Unit price</th>
+                                            <th className="text-right font-medium px-4 py-2">Total</th>
                                         </tr>
                                     </thead>
                                     <tbody>
-                                        {usage.by_resource.map((r) => (
-                                            <tr key={r.resource} className="border-t border-black/5 dark:border-white/5">
-                                                <td className="px-4 py-2">{resourceLabel(r.resource)}</td>
-                                                <td className="px-4 py-2 text-right tabular-nums">{r.calls.toLocaleString('en-GB')}</td>
-                                                <td className="px-4 py-2 text-right tabular-nums">{fmtCredits(r.credits)}</td>
-                                                <td className="px-4 py-2 text-right tabular-nums text-black/60 dark:text-white/60">{gbp(r.credits)}</td>
-                                            </tr>
-                                        ))}
+                                        {usage.by_resource.map((r) => {
+                                            const row = usageRow(r);
+                                            return (
+                                                <tr key={r.resource} className="border-t border-black/5 dark:border-white/5">
+                                                    <td className="px-4 py-2">{resourceLabel(r.resource)}</td>
+                                                    <td className="px-4 py-2 text-right tabular-nums">{row.qty}</td>
+                                                    <td className="px-4 py-2 text-right tabular-nums text-black/60 dark:text-white/60">{row.price}</td>
+                                                    <td className="px-4 py-2 text-right tabular-nums">{gbp(r.credits)}</td>
+                                                </tr>
+                                            );
+                                        })}
                                         <tr className="border-t border-black/10 dark:border-white/10 font-medium">
                                             <td className="px-4 py-2">Total</td>
                                             <td className="px-4 py-2" />
-                                            <td className="px-4 py-2 text-right tabular-nums">{fmtCredits(usage.total_credits)}</td>
+                                            <td className="px-4 py-2" />
                                             <td className="px-4 py-2 text-right tabular-nums">{gbp(usage.total_credits)}</td>
                                         </tr>
                                     </tbody>
@@ -495,7 +591,7 @@ export default function BillingPage() {
                             </div>
                         </div>
                         <p className="mt-1 text-sm text-black/50 dark:text-white/50">
-                            What you spent and what was added, per {unit} (UTC).
+                            What each app cost, over the last {PERIOD_COUNT} {unit}s (UTC).
                         </p>
                         {!periods?.periods || periods.periods.length === 0 ? (
                             <div className="mt-4 p-4 rounded-xl border border-black/10 dark:border-white/10 text-sm text-black/40 dark:text-white/40">
@@ -508,72 +604,69 @@ export default function BillingPage() {
                                         <tr>
                                             <th className="text-left font-medium px-4 py-2">Period</th>
                                             <th className="text-left font-medium px-4 py-2">Spent on</th>
-                                            <th className="text-right font-medium px-4 py-2">Spent</th>
-                                            <th className="text-right font-medium px-4 py-2">Added</th>
+                                            <th className="text-right font-medium px-4 py-2">Total</th>
                                         </tr>
                                     </thead>
                                     <tbody>
-                                        {[...periods.periods].reverse().map((p) => (
-                                            <tr key={p.start} className="border-t border-black/5 dark:border-white/5">
-                                                <td className="px-4 py-2 whitespace-nowrap">{fmtPeriod(p, periods.unit)}</td>
-                                                <td className="px-4 py-2 text-black/60 dark:text-white/60">
-                                                    {Object.entries(p.by_reason)
-                                                        .filter(([, c]) => c > 0)
-                                                        .sort((a, b) => b[1] - a[1])
-                                                        .map(([r, c]) => `${reasonLabel(r)} ${gbp(c)}`)
-                                                        .join(' · ') || '—'}
-                                                </td>
-                                                <td className="px-4 py-2 text-right tabular-nums">{p.spent > 0 ? gbp(p.spent) : '—'}</td>
-                                                <td className="px-4 py-2 text-right tabular-nums text-emerald-600 dark:text-emerald-400">
-                                                    {p.added > 0 ? `+${gbp(p.added)}` : '—'}
-                                                </td>
-                                            </tr>
-                                        ))}
+                                        {[...periods.periods].reverse().map((p) => {
+                                            const items = Object.entries(p.by_app ?? {})
+                                                .filter(([, c]) => c > 0)
+                                                .sort((a, b) => b[1] - a[1]);
+                                            return (
+                                                <tr key={p.start} className="border-t border-black/5 dark:border-white/5 align-top">
+                                                    <td className="px-4 py-2 whitespace-nowrap">{fmtPeriod(p, periods.unit)}</td>
+                                                    <td className="px-4 py-2">
+                                                        {items.length === 0 ? (
+                                                            <span className="text-black/40 dark:text-white/40">—</span>
+                                                        ) : (
+                                                            <ul className="space-y-0.5">
+                                                                {items.map(([k, c]) => (
+                                                                    <li key={k} className="flex gap-4">
+                                                                        <span className="text-black/70 dark:text-white/70">{spentOnLabel(k, appNames)}</span>
+                                                                        <span className="ml-auto tabular-nums text-black/60 dark:text-white/60">{gbp(c)}</span>
+                                                                    </li>
+                                                                ))}
+                                                            </ul>
+                                                        )}
+                                                    </td>
+                                                    <td className="px-4 py-2 text-right tabular-nums font-medium">{p.spent > 0 ? gbp(p.spent) : '—'}</td>
+                                                </tr>
+                                            );
+                                        })}
                                     </tbody>
                                 </table>
                             </div>
                         )}
                     </section>
 
-                    {/* Ledger history */}
+                    {/* Ledger export */}
                     <section className="mt-8 mb-12">
-                        <h2 className="text-lg font-medium">Ledger history</h2>
+                        <h2 className="text-lg font-medium">Ledger</h2>
                         <p className="mt-1 text-sm text-black/50 dark:text-white/50">
-                            Grants, top-ups and charges in credit units. A running container or volume is one row for as long as it runs at the same size and price.
+                            Every grant, top-up and charge as a CSV file, for your records or accounting. A running container or volume is one row for as long as it runs at the same size and price.
                         </p>
-                        {!ledger?.entries || ledger.entries.length === 0 ? (
-                            <div className="mt-4 p-4 rounded-xl border border-black/10 dark:border-white/10 text-sm text-black/40 dark:text-white/40">
-                                No ledger entries yet.
-                            </div>
-                        ) : (
-                            <div className="mt-4 rounded-xl border border-black/10 dark:border-white/10 overflow-hidden">
-                                <table className="w-full text-sm">
-                                    <thead className="bg-black/3 dark:bg-white/5 text-black/50 dark:text-white/50">
-                                        <tr>
-                                            <th className="text-left font-medium px-4 py-2">Date</th>
-                                            <th className="text-left font-medium px-4 py-2">Type</th>
-                                            <th className="text-left font-medium px-4 py-2">Reason</th>
-                                            <th className="text-right font-medium px-4 py-2">Credits</th>
-                                        </tr>
-                                    </thead>
-                                    <tbody>
-                                        {ledger.entries.map((e) => (
-                                            <tr key={e.id} className="border-t border-black/5 dark:border-white/5">
-                                                <td className="px-4 py-2 text-black/60 dark:text-white/60">{fmtEntryWhen(e)}</td>
-                                                <td className="px-4 py-2">{KIND_LABEL[e.kind] ?? e.kind}</td>
-                                                <td className="px-4 py-2 text-black/60 dark:text-white/60">
-                                                    <div>{e.reason ? reasonLabel(e.reason) : '—'}</div>
-                                                    {fmtEntryDetail(e) && <div className="text-xs text-black/40 dark:text-white/40">{fmtEntryDetail(e)}</div>}
-                                                </td>
-                                                <td className={`px-4 py-2 text-right tabular-nums ${e.credits < 0 ? 'text-red-600 dark:text-red-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
-                                                    {e.credits > 0 ? '+' : ''}{fmtCredits(e.credits)}
-                                                </td>
-                                            </tr>
-                                        ))}
-                                    </tbody>
-                                </table>
-                            </div>
-                        )}
+                        <div className="mt-4 p-4 rounded-xl border border-black/10 dark:border-white/10 flex flex-wrap items-center gap-3">
+                            <label className="text-sm text-black/60 dark:text-white/60" htmlFor="ledger-export-range">Period</label>
+                            <select
+                                id="ledger-export-range"
+                                value={exportDays}
+                                onChange={(e) => setExportDays(Number(e.target.value))}
+                                className="rounded-lg border border-black/10 dark:border-white/10 bg-transparent px-3 py-1.5 text-sm"
+                            >
+                                <option value={30}>Last 30 days</option>
+                                <option value={90}>Last 90 days</option>
+                                <option value={365}>Last 12 months</option>
+                            </select>
+                            <button
+                                type="button"
+                                onClick={downloadLedger}
+                                disabled={exportBusy}
+                                className="rounded-lg bg-black dark:bg-white text-white dark:text-black px-4 py-1.5 text-sm font-medium disabled:opacity-50"
+                            >
+                                {exportBusy ? 'Preparing…' : 'Download CSV'}
+                            </button>
+                            {exportMsg && <span className="text-sm text-black/60 dark:text-white/60">{exportMsg}</span>}
+                        </div>
                     </section>
                 </>
             )}
