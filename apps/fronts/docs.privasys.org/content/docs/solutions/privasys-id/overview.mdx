@@ -19,7 +19,7 @@ The identity provider at `https://privasys.id`. Standard OIDC issuer with a JWKS
 
 ### [Auth SDK](/solutions/privasys-id/auth-sdk)
 
-The browser SDK published as `@privasys/auth`, with its frame hosted under `privasys.id/auth/`. A page creates one `AuthFrame` and gets sign-in with the wallet (QR code or notification), passkeys or external identity providers, a session shared by every tab of the site, attribute consent, and `app(host)`: a sealed channel to each enclave app for wallet users, a direct one for everyone else. The ideas behind it are on [Sign-in concepts](/solutions/privasys-id/sign-in-concepts).
+The browser SDK published as `@privasys/auth`, with its frame hosted under `privasys.id/auth/v1/` (one path per major version). A page creates one `AuthFrame` and gets sign-in with the wallet (QR code or notification), passkeys or external identity providers, a session shared by every tab of the site, attribute consent, and `app(host)`: a sealed channel to each enclave app for wallet users, a direct one for everyone else. The ideas behind it are on [Sign-in concepts](/solutions/privasys-id/sign-in-concepts).
 
 ### [Sealed Sessions](/technology/sealed-session)
 
