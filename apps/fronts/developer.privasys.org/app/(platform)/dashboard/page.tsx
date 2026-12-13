@@ -18,11 +18,41 @@ function gbp(credits: number): string {
     })}`;
 }
 
-function StatusBadge({ status }: { status: string }) {
-    const s = status as AppStatus;
+const BADGE_GREEN = 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300';
+const BADGE_AMBER = 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300';
+const BADGE_RED = 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300';
+const BADGE_BLUE = 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300';
+const BADGE_GREY = 'bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300';
+
+// What the app is doing now, in the sidebar dot's colours: once an app has
+// a deployment, its live state matters, not that its build once succeeded.
+// Apps that never got that far keep their build or review status.
+function appBadge(app: App): { label: string; cls: string } {
+    switch (app.deployment_status) {
+        case 'active':
+            switch (app.deployment_state) {
+                case 'awaiting_config': return { label: 'Needs configuration', cls: BADGE_AMBER };
+                case 'unhealthy': return { label: 'Unhealthy', cls: BADGE_AMBER };
+                case 'failed': return { label: 'Failed', cls: BADGE_RED };
+                case 'unreachable': return { label: 'Unreachable', cls: BADGE_RED };
+                case 'pulling': return { label: 'Starting', cls: BADGE_BLUE };
+                case 'missing': return { label: 'Restarting', cls: BADGE_BLUE };
+            }
+            return { label: 'Running', cls: BADGE_GREEN };
+        case 'starting':
+        case 'deploying': return { label: 'Starting', cls: BADGE_BLUE };
+        case 'none':
+            if (['approved', 'built', 'deployed', 'undeployed'].includes(app.status)) return { label: 'Not deployed', cls: BADGE_GREY };
+    }
+    const s = app.status as AppStatus;
+    return { label: STATUS_LABELS[s] ?? app.status, cls: STATUS_COLORS[s] ?? BADGE_GREY };
+}
+
+function StatusBadge({ app }: { app: App }) {
+    const { label, cls } = appBadge(app);
     return (
-        <span className={`inline-block px-2 py-0.5 text-xs font-medium rounded-full ${STATUS_COLORS[s] ?? 'bg-gray-100 text-gray-800'}`}>
-            {STATUS_LABELS[s] ?? status}
+        <span className={`inline-block px-2 py-0.5 text-xs font-medium rounded-full ${cls}`}>
+            {label}
         </span>
     );
 }
@@ -243,7 +273,7 @@ export default function DashboardPage() {
                                     {app.source_type === 'upload' ? 'Upload' : app.source_type === 'package' ? 'Package' : app.source_type === 'cloud_image' ? 'Cloud image' : 'GitHub'}
                                 </td>
                                 <td className="px-4 py-3">
-                                    <StatusBadge status={app.status} />
+                                    <StatusBadge app={app} />
                                 </td>
                                 <td className="px-4 py-3 text-black/60 dark:text-white/60">
                                     {new Date(app.created_at).toLocaleDateString()}
