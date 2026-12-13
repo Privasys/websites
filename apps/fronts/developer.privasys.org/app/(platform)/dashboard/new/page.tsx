@@ -215,7 +215,7 @@ export default function NewApplicationPage() {
     const friendlyDerived = slugifyDisplayName(friendlyName);
     const friendlyError = displayNameError(friendlyName, name);
     const canUseDerived = !!friendlyError && friendlyDerived !== name
-        && /^[a-z][a-z0-9-]{1,61}[a-z0-9]$/.test(friendlyDerived);
+        && /^[a-z][a-z0-9-]{1,61}[a-z0-9]$/.test(friendlyDerived) && /^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(friendlyDerived);
 
     const isNameComplete = name.trim().length >= 3 && nameStatus === 'available' && !friendlyError;
     const isListingComplete = description.trim().length > 0 && category.trim().length > 0;
