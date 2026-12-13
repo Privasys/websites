@@ -65,7 +65,7 @@ const RESOURCE_LABEL: Record<string, string> = {
 };
 
 function resourceLabel(resource: string): string {
-    if (RESOURCE_LABEL[resource]) return RESOURCE_LABEL[resource];
+    if (Object.hasOwn(RESOURCE_LABEL, resource)) return RESOURCE_LABEL[resource];
     if (resource.startsWith('storage_gb_hour_')) return 'Volume storage (GB-hours)';
     if (resource.startsWith('backup_storage_gb_hour_')) return 'Backup storage (GB-hours)';
     return resource;
@@ -88,7 +88,7 @@ const REASON_LABEL: Record<string, string> = {
 };
 
 function reasonLabel(reason: string): string {
-    return REASON_LABEL[reason] ?? reason;
+    return Object.hasOwn(REASON_LABEL, reason) ? REASON_LABEL[reason] : reason;
 }
 
 const UNIT_COUNT: Record<BillingPeriodUnit, number> = { day: 14, week: 12, month: 12 };
