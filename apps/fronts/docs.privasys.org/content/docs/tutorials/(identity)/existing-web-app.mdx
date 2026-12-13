@@ -45,7 +45,7 @@ The path names the major version and never changes under you. If you keep a copy
 The shell signs in first and starts the UI only once it has a channel. Name your app in `apps`, so the one wallet tap that signs the person in also approves your app:
 
 ```ts
-const APP_HOST = location.host;            // the UI is served by the app itself
+const APP_HOST = location.host;            // the UI is served by the app itself; otherwise its host name
 
 const auth = new Privasys.AuthFrame({
   clientId: 'my-site',
@@ -76,11 +76,16 @@ const api = createApiClient({ baseUrl: '/api', fetch: channel.fetch });
 const browserFetch = window.fetch.bind(window);
 window.fetch = (input, init) => {
   const url = new URL(input instanceof Request ? input.url : String(input), location.href);
-  return url.origin === location.origin && url.pathname.startsWith('/api/')
-    ? channel.fetch(input, init)
-    : browserFetch(input, init);
+  if (url.origin !== location.origin || !url.pathname.startsWith('/api/')) return browserFetch(input, init);
+  // The channel takes the path: the page may be served from another host than the app.
+  const path = url.pathname + url.search;
+  return input instanceof Request
+    ? channel.fetch(path, { method: input.method, headers: input.headers, body: input.body, signal: input.signal, ...init })
+    : channel.fetch(path, init);
 };
 ```
+
+The snippet hands the channel the path, not the page's URL: a page served from another host than your app (a site of its own that talks to the app) still reaches the app, since `channel.fetch` resolves a path against the app's host.
 
 `channel.fetch` carries requests to your app only: a URL for another origin throws before anything is sent, so a mistake in the routing above can never send a request in the clear.
 
@@ -104,7 +109,7 @@ const BrowserWebSocket = window.WebSocket;
 function ShellWebSocket(url: string | URL, protocols?: string | string[]) {
   const u = new URL(String(url), location.href);
   return u.host === location.host && u.pathname.startsWith('/events')
-    ? channel.webSocket(u, { messages: 'text' })
+    ? channel.webSocket(u.pathname + u.search, { messages: 'text' })
     : new BrowserWebSocket(url, protocols);
 }
 Object.assign(ShellWebSocket, { CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 });
