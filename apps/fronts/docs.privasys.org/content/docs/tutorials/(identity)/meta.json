@@ -3,6 +3,7 @@
     "defaultOpen": false,
     "pages": [
         "integrate-auth-sdk",
+        "existing-web-app",
         "several-enclaves",
         "passkeys-and-external-providers",
         "entra-sign-in",

@@ -155,20 +155,17 @@ siteAuth().onSessionChange((s) => {
 });
 ```
 
-**The channel.** The enclave forgets an idle sealed session after fifteen minutes, and on a restart. The frame opens it again silently from the app approval; the channel's state is `reconnecting` meanwhile. When the approval itself is refused (the app was updated, or the platform under it), or the session ended, the channel moves to `signed-out`. The page then calls `app()` again, which asks the wallet for one tap when needed:
+**The channel.** The enclave forgets an idle sealed session after fifteen minutes, and on a restart. The frame opens it again silently from the app approval; the channel's state is `reconnecting` meanwhile. When the approval itself is refused (the app was updated, or the platform under it), or the session ended, the channel moves to `signed-out`, and `ended` says why. The ready-made card explains it to the person and brings the channel back with one press of Reconnect (a sign-in in the gate if the session ended, then one tap in the wallet if the app needs approving):
 
 ```ts
-api.onState(async (state) => {
+api.onState((state, ended) => {
   if (state !== 'signed-out') return;
-  if (!siteAuth().session) return;                 // signed out: onSessionChange shows the gate
-  await siteAuth().app(APP_HOST, {
-    onApproval: (reason) => showApprovalPrompt(reason),   // null, 'workload-changed', 'enc-changed', 'voucher-expired'
-  });
-  hideApprovalPrompt();
+  if (ended?.needs === 'sign-in') return;        // signed out: onSessionChange shows the gate
+  siteAuth().reconnectPrompt(APP_HOST).catch(() => { /* closed: the page stays as it is */ });
 });
 ```
 
-`app()` brings back the **same** channel object, working. Your transport, your open views and your in-memory state all survive. What the page must **not** do is react to a failed request by tearing its frame down and starting a new sign-in.
+To draw it yourself, show your own message from `ended.reason` and call `siteAuth().reconnect(APP_HOST, { onApproval })` from its button. Either way the **same** channel object comes back, working. Your transport, your open views and your in-memory state all survive. What the page must **not** do is react to a failed request by tearing its frame down and starting a new sign-in.
 
 ## A complete provider
 
@@ -207,14 +204,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     })();
   }, [session]);
 
-  // A channel that stopped: the same app() call brings it back.
+  // A channel that stopped: the ready-made card brings the same one back.
   useEffect(() => {
     if (!api) return;
-    return api.onState((state) => {
-      if (state !== 'signed-out' || !siteAuth().session) return;
-      siteAuth().app(APP_HOST, { onApproval: setApproval })
-        .then(() => setApproval(undefined))
-        .catch((e) => setError(e.message));
+    return api.onState((state, ended) => {
+      if (state !== 'signed-out' || ended?.needs === 'sign-in') return;
+      siteAuth().reconnectPrompt(APP_HOST).catch(() => { /* closed by the person */ });
     });
   }, [api]);
 

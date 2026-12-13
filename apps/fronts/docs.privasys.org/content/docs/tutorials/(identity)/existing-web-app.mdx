@@ -1,0 +1,150 @@
+---
+title: Put an existing web app behind Privasys ID
+description: Run a web front end you did not write around the auth SDK (an open-source UI, a framework's app) over a sealed channel to your enclave app, by handing it the channel's fetch and WebSocket. No changes inside the UI beyond where it makes its network calls.
+---
+
+import { Cards, Card } from 'fumadocs-ui/components/card';
+
+[Integrating the auth SDK](/tutorials/integrate-auth-sdk) builds a front end around the SDK: every call goes through `channel.request()`. Many apps are not built that way. They embed a UI whose own code calls `fetch` and opens WebSockets, an open-source chat front end or a framework's generated app, and you would rather not rewrite its network layer.
+
+This tutorial puts such a UI behind Privasys ID with a small shell: a page that loads the SDK, signs the person in, opens the channel to your enclave app, and hands the UI the channel's `fetch` and `WebSocket` in place of the browser's. The UI then talks to your app sealed after a wallet sign-in and directly otherwise, without knowing.
+
+<Callout type="info">
+The full API is on the [Auth SDK page](/solutions/privasys-id/auth-sdk). The ideas behind the sealed channel are on [Sign-in concepts](/solutions/privasys-id/sign-in-concepts).
+</Callout>
+
+## What you are building
+
+```mermaid
+sequenceDiagram
+  participant S as Your shell (one AuthFrame)
+  participant U as The UI you embed
+  participant E as Your enclave app
+
+  S->>S: connect(), then app(host)
+  S->>U: start, with channel.fetch and channel.webSocket
+  U->>E: fetch("/api/..."), over the channel
+  U->>E: new WebSocket("/events"), over the channel
+  Note over S: channel stops (app updated): reconnectPrompt()
+```
+
+Your enclave app serves the UI and its API as usual. Nothing in the app changes: on a sealed channel each request reaches it as a plain HTTP request with the signed-in person in `X-Privasys-Sub`.
+
+## Step 1: Load the SDK
+
+Ship the hosted bundle with your app, or load it from `privasys.id`:
+
+```html
+<script src="https://privasys.id/auth/v1/privasys-auth-client.iife.js"></script>
+```
+
+The path names the major version and never changes under you. If you keep a copy in your image, the SDK tells you when to update it: each time the sign-in frame loads, the two check that they still fit. A copy the frame no longer serves fails at once with an `SdkVersionError` saying what to update; a copy that is older but still served logs one warning in the console. Treat that warning as the time to download the bundle again.
+
+## Step 2: Sign in before the UI starts
+
+The shell signs in first and starts the UI only once it has a channel. Name your app in `apps`, so the one wallet tap that signs the person in also approves your app:
+
+```ts
+const APP_HOST = location.host;            // the UI is served by the app itself
+
+const auth = new Privasys.AuthFrame({
+  clientId: 'my-site',
+  appName: 'My App',
+  apps: [APP_HOST],
+});
+
+await auth.connect({ container: document.getElementById('gate') });
+const channel = await auth.app(APP_HOST);
+startTheUi(channel);
+```
+
+A person who signs in with a passkey or another provider gets a direct channel instead, which needs your app's audience: pass `audience: 'app:<app id>'` to `app()`.
+
+## Step 3: Hand the UI the channel's fetch
+
+`channel.fetch` takes `fetch`'s arguments and returns a `Response`. Where you hand it over depends on the UI.
+
+**The UI takes a fetch.** Most API clients do (`ky`, `ofetch`, generated OpenAPI clients, many framework transports). This is the cleanest:
+
+```ts
+const api = createApiClient({ baseUrl: '/api', fetch: channel.fetch });
+```
+
+**The UI calls the global fetch.** Replace it for your app's API paths only, and leave every other call (fonts, analytics, other sites) to the browser:
+
+```ts
+const browserFetch = window.fetch.bind(window);
+window.fetch = (input, init) => {
+  const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+  return url.origin === location.origin && url.pathname.startsWith('/api/')
+    ? channel.fetch(input, init)
+    : browserFetch(input, init);
+};
+```
+
+`channel.fetch` carries requests to your app only: a URL for another origin throws before anything is sent, so a mistake in the routing above can never send a request in the clear.
+
+Call it as often and as concurrently as the UI likes. On a sealed channel the SDK puts requests on the wire in the order the enclave expects; you need no queue of your own.
+
+## Step 4: WebSockets
+
+`channel.webSocket(url)` returns an object with the browser `WebSocket`'s surface: `readyState`, the `open`, `message`, `close` and `error` events, the `on…` properties, `binaryType`, `send` and `close`.
+
+The channel carries bytes. A socket that only ever sends text (JSON messages, say) asks for text:
+
+```ts
+const ws = channel.webSocket('/events', { messages: 'text' });
+ws.onmessage = (e) => handle(JSON.parse(e.data));
+```
+
+If the UI opens its sockets itself with `new WebSocket(url)`, replace the constructor for your app's socket paths only:
+
+```ts
+const BrowserWebSocket = window.WebSocket;
+function ShellWebSocket(url: string | URL, protocols?: string | string[]) {
+  const u = new URL(String(url), location.href);
+  return u.host === location.host && u.pathname.startsWith('/events')
+    ? channel.webSocket(u, { messages: 'text' })
+    : new BrowserWebSocket(url, protocols);
+}
+Object.assign(ShellWebSocket, { CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3 });
+window.WebSocket = ShellWebSocket as unknown as typeof WebSocket;
+```
+
+## Step 5: When the channel stops
+
+The enclave forgets an idle sealed session after fifteen minutes; the SDK opens it again by itself, and the UI notices nothing. Two things need the person: your app or the platform under it was updated (the wallet must approve the new version), or the Privasys ID session ended. The channel's state then becomes `signed-out`, and `channel.ended` says which.
+
+Show the ready-made card. It explains what happened, waits for the person to press Reconnect, signs them in again if needed, asks the wallet for the one approval, and brings back the **same** channel, so the UI keeps running:
+
+```ts
+channel.onState((state) => {
+  if (state === 'signed-out') auth.reconnectPrompt(APP_HOST).catch(() => { /* closed by the person */ });
+});
+```
+
+The card follows your gate's `theme`, and its texts can be translated with `texts`. To draw your own instead, read `channel.ended.reason` (`workload-changed`, `enc-changed`, `voucher-expired`, `signed-out`, …) and call `auth.reconnect(APP_HOST)` from your button.
+
+Never reconnect without the person: a reconnect can put a request on their phone.
+
+## What the shell no longer needs
+
+Shells written before these APIs carried their own versions of each of these. With the current SDK they can go:
+
+- **A request queue.** The SDK orders sealed requests itself.
+- **Adapters from the SDK's socket to `WebSocket`.** `channel.webSocket` is one.
+- **Reading reasons out of error messages.** `channel.ended` and `ApprovalRequiredError.reason` carry them.
+- **A recovery screen of your own.** `reconnectPrompt()` is one, unless you want your own design.
+- **Guessing why sign-in broke after a frame update.** A copy that no longer fits says so.
+
+## Limits
+
+- **`XMLHttpRequest`, Workers and service workers** do not go through `window.fetch`. A UI that uploads from a Worker needs that call moved to the page, or given a hook that calls `channel.fetch`.
+- **`EventSource`** cannot be redirected. Read server-sent events through `channel.fetch` (the `Response` body streams) or `channel.stream()`.
+- **Request bodies are read in full** before they are sealed. A very large upload is better split by the UI into parts.
+
+<Cards>
+  <Card title="Auth SDK reference" href="/solutions/privasys-id/auth-sdk" />
+  <Card title="Integrating the auth SDK" href="/tutorials/integrate-auth-sdk" />
+  <Card title="Talk to several enclaves" href="/tutorials/several-enclaves" />
+</Cards>
