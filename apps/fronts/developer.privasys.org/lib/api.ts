@@ -1543,10 +1543,38 @@ export interface BillingLedgerEntry {
     credits: number;
     reason: string;
     ref: string;
+    /** Set on a row that grows as the same thing is billed at one price (a
+     *  container at one size, a volume at one size): what it covers so far. */
+    period_start?: string;
+    period_end?: string;
+    app_id?: string;
+    lines?: BillingUsageResource[];
 }
 
 export interface BillingLedger {
     entries: BillingLedgerEntry[];
+}
+
+/** Spend and credits summed over one day, week or month (UTC). A row that
+ *  spans several periods is shared out by the time it covers in each. */
+export interface BillingLedgerPeriod {
+    start: string;
+    end: string;
+    spent: number;
+    added: number;
+    removed: number;
+    by_reason: Record<string, number>;
+}
+
+export type BillingPeriodUnit = 'day' | 'week' | 'month';
+
+export interface BillingLedgerPeriods {
+    unit: BillingPeriodUnit;
+    periods: BillingLedgerPeriod[];
+}
+
+export function getBillingLedgerPeriods(token: string, unit: BillingPeriodUnit, count: number): Promise<BillingResult<BillingLedgerPeriods>> {
+    return billingRequest<BillingLedgerPeriods>(`/api/v1/billing/ledger/periods?unit=${unit}&count=${count}`, token);
 }
 
 // The management-service wraps ledger payloads as {enabled, data?}. When the
