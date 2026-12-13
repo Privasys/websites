@@ -90,8 +90,6 @@ export function hasManagerRole(roles: string[] | undefined | null): boolean {
 // Provider
 // ---------------------------------------------------------------------------
 
-const AUTH_COOKIE = 'privasys_session';
-
 /** Decode the payload of a JWT (no verification: the IdP already signed it). */
 function decodeJwtPayload(jwt: string): Record<string, unknown> {
     try {
@@ -111,16 +109,6 @@ function sessionFromToken(token: string): AuthSession {
         roles: Array.isArray(claims.roles) ? (claims.roles as string[]) : undefined,
         sub: typeof claims.sub === 'string' ? claims.sub : undefined
     };
-}
-
-function setSessionCookie(token: string): void {
-    // Set a cookie readable by Next.js middleware.
-    // Max-Age = 5 min (matches IdP access_token TTL).
-    document.cookie = `${AUTH_COOKIE}=${encodeURIComponent(token)}; path=/; max-age=300; SameSite=Lax`;
-}
-
-function clearSessionCookie(): void {
-    document.cookie = `${AUTH_COOKIE}=; path=/; max-age=0`;
 }
 
 export function PrivasysAuthProvider({ children }: { children: ReactNode }) {
@@ -144,13 +132,11 @@ export function PrivasysAuthProvider({ children }: { children: ReactNode }) {
             if (s) {
                 signedIn.current = true;
                 setSession(sessionFromToken(s.token));
-                setSessionCookie(s.token);
                 setExpired(false);
             } else {
                 if (signedIn.current && !signingOut.current) setExpired(true);
                 signedIn.current = false;
                 setSession(null);
-                clearSessionCookie();
             }
             setLoading(false);
         });
@@ -164,7 +150,6 @@ export function PrivasysAuthProvider({ children }: { children: ReactNode }) {
         refused.current = false;
         signedIn.current = true;
         setSession(sessionFromToken(s.token));
-        setSessionCookie(s.token);
         setExpired(false);
     }, []);
 
@@ -176,7 +161,6 @@ export function PrivasysAuthProvider({ children }: { children: ReactNode }) {
             signingOut.current = false;
         }
         setSession(null);
-        clearSessionCookie();
     }, []);
 
     const renew = useCallback(async () => {
@@ -189,7 +173,6 @@ export function PrivasysAuthProvider({ children }: { children: ReactNode }) {
             refused.current = true;
             setExpired(true);
             setSession(null);
-            clearSessionCookie();
         };
         window.addEventListener('auth:expired', handler);
         return () => window.removeEventListener('auth:expired', handler);
