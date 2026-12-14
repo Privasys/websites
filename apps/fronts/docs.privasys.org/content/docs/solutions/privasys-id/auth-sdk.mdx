@@ -42,12 +42,19 @@ The package is published to GitHub Packages. An app that wants one reviewed file
 
 **Keeping a copy current.** The page's copy and the frame on `privasys.id` check that they still fit each time the frame loads. A copy the frame no longer serves fails at once with an `SdkVersionError` that says what to update, from `connect()` and `app()` alike, rather than timing out. A copy that is older than the frame but still served works, and logs one warning in the console: update it then, before the frame stops serving it. A vendored copy is updated by downloading the bundle again from `https://privasys.id/auth/v1/privasys-auth-client.iife.js` and shipping it; the path names the major version, so it never changes under you.
 
+**Types for the bundle.** `https://privasys.id/auth/v1/privasys-auth-client.d.ts` is generated from the same source as the bundle: keep it next to the copy you load and update both together. It types `window.Privasys` (and the global `Privasys`), and exports every type by name, so a TypeScript page needs no declarations of its own:
+
+```ts
+import type { AppChannel, Session } from './vendor/privasys-auth-client';
+const auth = new window.Privasys.AuthFrame({ clientId: 'my-site', appName: 'My App' });
+```
+
 | Entry | Exports |
 | --- | --- |
-| `@privasys/auth` | `AuthFrame`, `ConnectError`, `InsufficientCreditsError`, `ApprovalRequiredError`, `SdkVersionError`, the types below, and the attribute helpers `fetchAttributeReferential`, `requestableAttributes`, `isGovVerified`, `isBillable`, `marketplaceKeyOf`, `disclosureCost`, `formatCredits`, `CREDITS_PER_GBP` |
+| `@privasys/auth` | `AuthFrame`, `ConnectError`, `InsufficientCreditsError`, `ApprovalRequiredError`, `SdkVersionError`, `RequestTimeoutError`, `DEFAULT_REQUEST_TIMEOUT`, the types below, and the attribute helpers `fetchAttributeReferential`, `requestableAttributes`, `isGovVerified`, `isBillable`, `marketplaceKeyOf`, `disclosureCost`, `formatCredits`, `CREDITS_PER_GBP` |
 | `@privasys/auth/idp` | `IdpGate`, for the identity provider's own pages |
 | `@privasys/auth/react` | `PrivasysAttributePicker`, a picker of the attributes a client may request |
-| Hosted bundle | `Privasys.AuthFrame`, `Privasys.IdpGate`, `Privasys.ConnectError`, `Privasys.InsufficientCreditsError`, `Privasys.ApprovalRequiredError`, `Privasys.SdkVersionError` |
+| Hosted bundle | `Privasys.AuthFrame`, `Privasys.IdpGate`, `Privasys.ConnectError`, `Privasys.InsufficientCreditsError`, `Privasys.ApprovalRequiredError`, `Privasys.SdkVersionError`, `Privasys.RequestTimeoutError`, `Privasys.DEFAULT_REQUEST_TIMEOUT` (types in `privasys-auth-client.d.ts`) |
 
 ## The shape of an integration
 
@@ -176,9 +183,11 @@ const channel = await auth.reconnect('my-app.apps.privasys.org', { onApproval: (
 const channel = await auth.reconnectPrompt('my-app.apps.privasys.org');   // the same, behind a ready-made card
 ```
 
-Bring back a channel that stopped (its `state` is `signed-out`; `channel.ended` says why). `reconnect()` signs in again in the gate when the Privasys ID session ended, then asks the wallet to approve the app when it needs that, and resolves with the **same** channel the page already holds, so everything that kept it carries on.
+Bring back a channel that stopped (its `state` is `signed-out`; `channel.ended` says why). `reconnect()` signs in again in the gate when the Privasys ID session ended (in `opts.container` when you give one, the element your page mounts its gate in), then asks the wallet to approve the app when it needs that, and resolves with the **same** channel the page already holds, so everything that kept it carries on.
 
-`reconnectPrompt()` does the same behind its own card, in the gate's theme: why the channel stopped, a Reconnect button, and what to do while the wallet is asked. It resolves once the channel works again, and rejects with a `ConnectError` `cancelled` if the person closes the card. Options: `container` (draw the card in an element instead of over the page) and `texts`, to translate or reword (`title`, `button`, `waiting`, `close`, and one per reason; `{app}` is replaced by your app's name).
+Two guarantees: it resolves only with that same channel object, and never with a weaker one. A channel that was sealed comes back sealed or not at all: if the new sign-in could only reach the app directly (a passkey, where the wallet was used before), `reconnect()` rejects with a `ConnectError` `failed` and leaves the channel stopped, untouched.
+
+`reconnectPrompt()` does the same behind its own card, in the gate's theme: why the channel stopped, a Reconnect button, and what to do while the wallet is asked. It resolves once the channel works again, and rejects with a `ConnectError` `cancelled` if the person closes the card. Options: `container` (draw the card in an element instead of over the page), `signInContainer` (where the sign-in runs, as `reconnect()`'s `container`) and `texts`, to translate or reword (`title`, `button`, `waiting`, `close`, and one per reason; `{app}` is replaced by your app's name).
 
 Call `reconnect()` from a click, never on its own: it can put a request on the person's phone, which must not happen while nobody is watching. `reconnectPrompt()` can be shown as soon as the channel stops: it asks nothing until the person presses Reconnect.
 
@@ -221,6 +230,8 @@ interface AppChannel {
 - `fetch` is the browser's `fetch`, to your app over the channel: the same arguments and the same `Response`. Hand it to code that calls `fetch` itself, such as a library or a UI you embed. A relative URL is your app's; a URL for any other origin throws before anything is sent. It is bound, so pass `channel.fetch` as it is.
 - `webSocket(url)` returns an object with the browser `WebSocket`'s surface (`readyState`, `open`/`message`/`close`/`error` events and `on…` properties, `binaryType`, `send`, `close`), for code written for `WebSocket`. The channel carries bytes: `{ messages: 'text' }` delivers each message as a string, for a socket that only sends text.
 - Call any of them as often and as concurrently as you like. On a sealed channel the SDK puts requests on the wire in the order the enclave expects; you never need a queue of your own.
+- Every request waits for the app only so long: `init.timeout` in ms, 60 seconds by default (`DEFAULT_REQUEST_TIMEOUT`), `0` for no limit; for a stream it covers the status and headers, not the body. Past it the request is aborted and the call fails with a `RequestTimeoutError`. Give long uploads and downloads more, for example `channel.request('PUT', path, bytes, { timeout: 180_000 })`, or `channel.fetch(url, { timeout: 180_000 })`.
+- A `webSocket` that fails to open, again and again on one channel, reports its close later each time (at once, then half a second, doubling up to a minute), so code that opens a new socket as soon as one closes never loops against a channel that cannot open any. One that opens resets it.
 - The status is always your app's own. On a sealed channel it is carried inside the sealed envelope, so a 401 or 403 is your app's decision.
 
 `state` follows the channel:
@@ -244,6 +255,8 @@ Never build a new `AuthFrame` to recover a channel.
 | `app()`, `token()`, `renew()` | `AuthFrame: not signed in; call connect() first` | There is no session. |
 | `app()` | `AuthFrame: app() needs an audience …` | A direct channel was needed and no `audience` was given. |
 | `app()` with `silent: true` | `ApprovalRequiredError` (`reason`: `null` or what changed; its message is `approval-required[:<reason>]`) | The wallet would have to approve the host. Call `app()` again without `silent`, or `reconnect()`, from a person's action. |
+| `request()`, `stream()`, `fetch()` | `RequestTimeoutError` (`timeout` in ms) | The app did not answer in time. The request may still have run: do not repeat a write without checking. |
+| `reconnect()`, `reconnectPrompt()` | `ConnectError` `failed`, "was sealed …" | The new sign-in could only reach the app directly. The channel stays stopped; sign in with the wallet. |
 | `connect()`, `app()` | `SdkVersionError` (`side`: `'client'` or `'frame'`) | This page's copy of the SDK and the sign-in frame no longer fit; `message` says which to update. Nothing works until it is. |
 | `app()` | `no-push` | The wallet cannot be notified from this browser. Sign in again with the host in `apps`. |
 | `app()` | `timeout` | The approval was not given in time. |

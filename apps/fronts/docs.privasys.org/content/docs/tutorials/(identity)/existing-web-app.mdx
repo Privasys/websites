@@ -38,7 +38,7 @@ Ship the hosted bundle with your app, or load it from `privasys.id`:
 <script src="https://privasys.id/auth/v1/privasys-auth-client.iife.js"></script>
 ```
 
-The path names the major version and never changes under you. If you keep a copy in your image, the SDK tells you when to update it: each time the sign-in frame loads, the two check that they still fit. A copy the frame no longer serves fails at once with an `SdkVersionError` saying what to update; a copy that is older but still served logs one warning in the console. Treat that warning as the time to download the bundle again.
+The path names the major version and never changes under you. A TypeScript shell also takes `https://privasys.id/auth/v1/privasys-auth-client.d.ts`, the bundle's types, generated from the same source: keep it beside the bundle, and update the two together. If you keep a copy in your image, the SDK tells you when to update it: each time the sign-in frame loads, the two check that they still fit. A copy the frame no longer serves fails at once with an `SdkVersionError` saying what to update; a copy that is older but still served logs one warning in the console. Treat that warning as the time to download the bundle again.
 
 ## Step 2: Sign in before the UI starts
 
@@ -140,6 +140,10 @@ Shells written before these APIs carried their own versions of each of these. Wi
 - **Adapters from the SDK's socket to `WebSocket`.** `channel.webSocket` is one.
 - **Reading reasons out of error messages.** `channel.ended` and `ApprovalRequiredError.reason` carry them.
 - **A recovery screen of your own.** `reconnectPrompt()` is one, unless you want your own design.
+- **A check that the channel came back the same.** `reconnect()` resolves only with the same channel object, and never turns a sealed one direct.
+- **Timeouts around every call.** Requests have a deadline (`init.timeout`, 60 seconds by default).
+- **Back-off for sockets that will not open.** The SDK paces them.
+- **Hand-written type declarations.** Use `privasys-auth-client.d.ts`.
 - **Guessing why sign-in broke after a frame update.** A copy that no longer fits says so.
 
 ## Limits
