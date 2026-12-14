@@ -91,6 +91,8 @@ The snippet hands the channel the path, not the page's URL: a page served from a
 
 Call it as often and as concurrently as the UI likes. On a sealed channel the SDK puts requests on the wire in the order the enclave expects; you need no queue of your own.
 
+**One difference from the browser's fetch: a deadline.** `channel.fetch` gives up on an answer after 60 seconds by default and fails with a `RequestTimeoutError`; the browser's `fetch` waits for ever. A UI written for the browser's may rely on that, for an upload or a call that waits on the person. Decide per route: pass `timeout` in the init (in ms, `0` for none) where calls rightly take longer, for example `channel.fetch(path, { ...init, timeout: 0 })` in the routing above, or a larger value for uploads, and keep the default elsewhere, so an app that stops answering cannot leave the UI waiting for ever.
+
 ## Step 4: WebSockets
 
 `channel.webSocket(url)` returns an object with the browser `WebSocket`'s surface: `readyState`, the `open`, `message`, `close` and `error` events, the `on…` properties, `binaryType`, `send` and `close`.
