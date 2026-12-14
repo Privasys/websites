@@ -97,6 +97,36 @@ const DEDICATED_MACHINES: { name: string; machine: string; cpu: string; ram: str
     { name: 'Confidential-GPU-H100', machine: 'a3-highgpu-1g', cpu: '26', ram: '234 GB', gpu: '1× NVIDIA H100 80GB', perHour: '7,000,000', perMonth: '£5,040' }
 ];
 
+// Confidential AI inference, priced per million tokens (or per audio second
+// for transcription). Mirrors the credit ledger's AI price book; switch to the
+// public GET /api/v1/pricing/ai-models once the control plane serves it.
+const AI_MODELS: { model: string; kind: string; input: string; output: string }[] = [
+    {
+        model: 'Qwen 4 35B A3B',
+        kind: 'Chat and tools',
+        input: '200,000 credits (£0.20) / M tokens',
+        output: '750,000 credits (£0.75) / M tokens'
+    },
+    {
+        model: 'Qwen3 Embedding 0.6B',
+        kind: 'Embeddings',
+        input: '100,000 credits (£0.10) / M tokens',
+        output: '–'
+    },
+    {
+        model: 'Qwen3 Reranker 0.6B',
+        kind: 'Reranking',
+        input: '100,000 credits (£0.10) / M tokens',
+        output: '–'
+    },
+    {
+        model: 'Cohere Transcribe 2 nano',
+        kind: 'Speech to text',
+        input: '10 credits / audio second (£0.036 / audio hour)',
+        output: '–'
+    }
+];
+
 const EXAMPLES: { label: string; detail: string }[] = [
     {
         label: 'A typical function call',
@@ -387,6 +417,46 @@ export default function PricingPage() {
                         token. Paris (France) at launch; the H100 runs in the Netherlands.
                     </p>
                 </div>
+            </section>
+
+            {/* AI inference */}
+            <section className="mt-28 lg:mt-40">
+                <h2 className="text-2xl lg:text-4xl">
+                    <Balancer>AI inference</Balancer>
+                </h2>
+                <p className="mt-6 text-lg text-black/60 dark:text-white/60">
+                    Models served by Confidential AI, inside an attested trusted execution environment on an
+                    NVIDIA H100: you can verify what serves a model before you send it anything. Charged per
+                    token, or per audio second for transcription, from the same credit balance.
+                </p>
+                <div className="mt-10 overflow-x-auto">
+                    <table className="w-full text-left text-sm">
+                        <thead>
+                            <tr className="border-b border-black/10 dark:border-white/10 text-black/50 dark:text-white/50">
+                                <th className="py-3 pr-4 font-medium">Model</th>
+                                <th className="py-3 pr-4 font-medium">Use</th>
+                                <th className="py-3 pr-4 font-medium">Input</th>
+                                <th className="py-3 font-medium">Output</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {AI_MODELS.map((m) => (
+                                <tr key={m.model} className="border-b border-black/5 dark:border-white/5">
+                                    <td className="py-3 pr-4 font-medium">{m.model}</td>
+                                    <td className="py-3 pr-4">{m.kind}</td>
+                                    <td className="py-3 pr-4 whitespace-nowrap">{m.input}</td>
+                                    <td className="py-3 whitespace-nowrap">{m.output}</td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+                <p className="mt-4 text-sm text-black/50 dark:text-white/50">
+                    M = one million. Qwen 4 answers are batch-invariant: the same seed, prompt and context
+                    give the same reply, whatever else the server is handling at the time. Transcription
+                    does not make that promise. For a whole H100 of your own, see the dedicated GPU machine
+                    above.
+                </p>
             </section>
 
             {/* Bring your own hardware */}
