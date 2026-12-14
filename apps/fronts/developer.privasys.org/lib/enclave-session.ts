@@ -10,7 +10,7 @@
 // same channel; a channel that stopped working is re-established by calling
 // app() again, which `enclaveChannel` does on every call.
 
-import type { AppChannel } from '@privasys/auth';
+import { SdkVersionError, type AppChannel } from '@privasys/auth';
 import { portalAuth } from './portal-auth';
 
 /** A host waiting for the person's approval in the wallet, and why. */
@@ -38,6 +38,10 @@ export function watchEnclaveApproval(cb: (p: PendingApproval | null) => void): (
 
 /** Readable text for the failures app() reports. */
 function explain(err: unknown): Error {
+    // This page's copy of the SDK and the privasys.id frame no longer fit.
+    if (err instanceof SdkVersionError) {
+        return new Error('The portal is out of date for the Privasys ID sign-in. Reload the page, then retry.');
+    }
     const msg = err instanceof Error ? err.message : String(err);
     if (msg.includes('not signed in') || msg.includes('no-session')) {
         return new Error('Your sign-in to the portal has ended. Sign in again, then retry.');
