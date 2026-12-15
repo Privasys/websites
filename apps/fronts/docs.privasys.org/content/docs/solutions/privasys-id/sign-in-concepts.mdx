@@ -69,6 +69,8 @@ An approval belongs to the sign-in it was given under. Renewal keeps it; a new s
 
 An audience token is an access token whose audience is one app, `app:<app id>`. The frame mints it from the session's refresh token, and only for a client registered for that app. The app's enclave verifies it, removes it and asserts the person's subject. The app must serve its private routes on a [direct name](/solutions/platform/developer-platform/custom-domains#private-routes-for-signed-in-users).
 
+An app that verifies `app:<app id>` tokens itself must also check `azp`, the client the token was issued to. A token with `azp` `privasys-insights` is for the app's usage dashboard, which the platform's runtime serves: it is never a sign-in to the app, so refuse it.
+
 ## Putting it together
 
 ```ts
