@@ -43,6 +43,13 @@ jobs:
       VERSION_TAG: ${{ inputs.version_tag }}
       API_URL: ${{ inputs.api_url }}
     steps:
+      # This branch holds one customer's site and releases nothing else.
+      - name: The site is dataassetregistry.com
+        run: |
+          set -euo pipefail
+          echo "site is $SITE"
+          [[ "$SITE" == dataassetregistry.com && "$PROJECT" == dataassetregistry.com ]]
+
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
@@ -117,15 +124,19 @@ jobs:
     env:
       SITE: ${{ inputs.site }}
     steps:
-      - name: The commit is on main
-        if: inputs.site != 'developer.test.privasys.org'
+      - name: The site is dataassetregistry.com
+        run: '[[ "$SITE" == dataassetregistry.com ]]'
+
+      - name: The commit is on its branch
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          # "ahead" or "identical": main contains the commit.
-          S="$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...main" -q .status)"
-          echo "main is $S"
+          # This branch holds a customer's site and is never merged to main,
+          # so its releases come from the branch itself.
+          # "ahead" or "identical": the branch contains the commit.
+          S="$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...dataassetregistry.com" -q .status)"
+          echo "dataassetregistry.com is $S"
           [[ "$S" == ahead || "$S" == identical ]]
 
       - uses: actions/download-artifact@v8
