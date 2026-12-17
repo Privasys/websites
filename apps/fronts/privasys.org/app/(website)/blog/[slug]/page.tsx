@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 import Link from 'next/link';
 import { PageShell } from '~/app/components/page-shell';
 import { MermaidDiagrams } from '~/app/components/mermaid-diagrams';
+import { ImageCarousels } from '~/app/components/image-carousels';
 import 'katex/dist/katex.min.css';
 
 interface BlogPostPageProps {
@@ -65,6 +66,7 @@ export default async function BlogPostPage({ params }: BlogPostPageProps) {
                         dangerouslySetInnerHTML={{ __html: htmlContent }}
                     />
                     {htmlContent.includes('class="mermaid') && <MermaidDiagrams />}
+                    {htmlContent.includes('class="carousel') && <ImageCarousels />}
                 </section>
         </PageShell>
     );

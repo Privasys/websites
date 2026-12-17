@@ -114,6 +114,67 @@ function rehypeMermaidBlocks() {
 
 
 /**
+ * Turns a paragraph made only of images (two or more, one per line in the
+ * markdown) into a carousel: a horizontally scrolling strip of figures that
+ * snaps to one image at a time. Each image's title (the quoted text after
+ * its URL) becomes its caption, and the alt text stays the description for
+ * screen readers. The strip works with CSS alone (swipe, scroll, keyboard);
+ * app/components/image-carousels.tsx adds previous and next buttons.
+ */
+function rehypeImageCarousels() {
+    return (tree: HastNode) => {
+        function walk(node: HastNode) {
+            if (!node.children) return;
+            node.children = node.children.map((child) => {
+                if (child.tagName === 'p' && child.children) {
+                    const elements = child.children.filter((c) => c.type === 'element');
+                    const onlyImages = child.children.every((c) =>
+                        c.tagName === 'img' || c.tagName === 'br' || (c.type === 'text' && !(c.value ?? '').trim()));
+                    const images = elements.filter((c) => c.tagName === 'img');
+                    if (onlyImages && images.length >= 2) {
+                        const total = images.length;
+                        return {
+                            type: 'element',
+                            tagName: 'div',
+                            properties: { className: ['carousel', 'not-prose'] },
+                            children: [{
+                                type: 'element',
+                                tagName: 'div',
+                                properties: { className: ['carousel-track'], tabIndex: 0 } as HastNode['properties'],
+                                children: images.map((img, i) => {
+                                    const props = (img.properties ?? {}) as Record<string, unknown>;
+                                    const title = typeof props.title === 'string' ? props.title : '';
+                                    const { title: _omit, ...imgProps } = props;
+                                    void _omit;
+                                    return {
+                                        type: 'element',
+                                        tagName: 'figure',
+                                        properties: { className: ['carousel-slide'] },
+                                        children: [
+                                            { type: 'element', tagName: 'img', properties: { ...imgProps, loading: 'lazy' } as HastNode['properties'], children: [] },
+                                            {
+                                                type: 'element',
+                                                tagName: 'figcaption',
+                                                properties: {},
+                                                children: [{ type: 'text', value: `${i + 1} of ${total}${title ? ` · ${title}` : ''}` }]
+                                            }
+                                        ]
+                                    };
+                                })
+                            }]
+                        };
+                    }
+                }
+                walk(child);
+                return child;
+            });
+        }
+        walk(tree);
+    };
+}
+
+
+/**
  * Opt-in highlighted code block. A fence whose info string carries the word
  * `dark` (for example ```go dark) is rendered at build time by shiki with the
  * github-dark theme, which sets its own dark background inline. Every other
@@ -156,6 +217,7 @@ export async function renderMarkdown(markdownContent: string): Promise<string> {
         .use(remarkMath)
         .use(remarkRehype)
         .use(rehypeMermaidBlocks)
+        .use(rehypeImageCarousels)
         .use(rehypeDarkCodeBlocks)
         .use(rehypeKatex)
         .use(rehypeStringify)
