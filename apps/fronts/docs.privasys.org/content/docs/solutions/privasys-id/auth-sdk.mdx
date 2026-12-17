@@ -197,6 +197,16 @@ Call `reconnect()` from a click, never on its own: it can put a request on the p
 
 With `screens: 'sdk'`, `reconnectPrompt()` without a `container` shows the SDK's own screens instead of the card: the explanation for the reason, then the sign-in or the wallet's approval.
 
+### `approve(request)`
+
+```ts
+const approvalToken = await auth.approve(request);   // from a click
+```
+
+Asks the person to approve an operation on a key of an app your site stands for, such as letting an updated version of your app open its data key. `request` is the approval request your control plane made for it (the body of privasys.id's `/fido2/vault-approval/begin`). The gate shows the approval and the wait on the phone, the wallet card shows what the approval binds, and `approve()` resolves with the approval token, bound to that one operation.
+
+It needs a session signed in with the Privasys Wallet. privasys.id refuses a key of an app your client does not stand for, a page that is not one of your client's, and a second approval while one is open for the same session. It rejects with a `ConnectError`: `cancelled` when the person closes or declines it, `failed` otherwise. Call it from a click: it puts a request on the person's phone.
+
 ### `cancel()` and `destroy()`
 
 `cancel()` closes the gate in progress: `connect()` rejects with `cancelled`. `destroy()` removes every frame and closes every channel; the instance cannot be used afterwards. Destroy a frame only when the page itself goes away.
