@@ -87,7 +87,7 @@ Create the frame once for the life of the page and keep it. A module-level insta
 | `methods` | The sign-in methods the gate offers, in this order: `'wallet'`, `'passkey'`, `'social'`. Default: all. `['wallet']` skips the menu and starts the wallet flow. |
 | `providers` | The external identity providers `'social'` offers, in this order: some of `github`, `google`, `microsoft`, `linkedin`. Default: every provider the identity provider has for this client, the client's own registrations included. A name it does not have is left out; a list that matches nothing falls back to the published one. |
 | `presentation` | `'modal'` (the default without a container), `'inline'` (the default with one), or `'page'`: the whole two-column gate with `pitch`. |
-| `container` | Mount the gate inside this element instead of as a modal. The gate sizes itself to its content. A container that has since left the page is ignored. |
+| `container` | Mount the gate inside this element instead of as a modal. The gate sizes itself to its content. A container that cannot draw, because it has left the page or is hidden (`display: none`), is ignored, and the gate uses its own presentation. |
 | `headless` | Draw the gate yourself; see [a headless gate](#your-own-design-a-headless-gate). `container`, `presentation`, `pitch`, `theme` and `legal` then have no effect on the sign-in. |
 | `theme` | Style the gate within a closed set of tokens: `font` (a font stack, at most 200 characters of letters, digits, spaces, commas, quotes and hyphens), `colours` (hex only: `text`, `background`, `border`, `focus`, `focusText`, `primary`, `primaryText`, `secondary`, `secondaryText`, `link`), `radius` (an integer from 0 to 24). A value outside its rule is dropped. The gate uses the theme as given, and the "Secured by Privasys ID" seal stays in every theme. |
 | `legal` | `false` hides the terms line in `'inline'` and `'page'` gates, for a page that carries its own terms. A modal keeps it. |
@@ -96,7 +96,7 @@ Create the frame once for the life of the page and keep it. A module-level insta
 | `spend` | `{ cap }`: ask, at sign-in, to spend the person's credits under a monthly cap (in credits; 1 credit = £0.000001). Needs `apps`: the wallet shows the consent beside the app's attested identity. See [spend tokens](/solutions/platform/developer-platform/spend-tokens). |
 | `billingGrant` | An opaque billing grant: the cost of any paid disclosure this sign-in triggers goes to the grant's issuer. |
 | `privacyPolicyUrl` | Your privacy policy, shown when attributes are shared. |
-| `screens` | Who draws the screens around the sealed channels: `'sdk'` (the default) shows [the SDK's own](#the-sdks-screens); `'app'` leaves them to your page. A `headless` gate implies `'app'`. |
+| `screens` | Who draws the screens around the sealed channels: `'sdk'` (the default) shows [the SDK's own](#the-sdks-screens); `'app'` leaves them to your page. A `headless` gate gets them as data through `headless.onScreen` (see [a headless gate](#your-own-design-a-headless-gate)), or none without it. |
 | `screenTexts` | Words of the SDK's screens, to reword or translate, keyed `<screen>.<part>` or by a button's key; see [the SDK's screens](#the-sdks-screens). Plain text; `{app}` is your app's name. |
 | `timeout` | How long the gate waits, in ms. Default 120 000. |
 | `authOrigin` | The identity provider's origin. Default `https://privasys.id`. |
@@ -150,7 +150,7 @@ The channel to the enclave app at `host`, a host name with no scheme or path. Th
 | --- | --- |
 | `audience` | The audience of a direct channel's token, normally `app:<app id>`. Required for a direct channel; kept by the channel once given. |
 | `onApproval(reason)` | For a page that draws its own screens: the wallet is notified at once, and this is called while it waits. `reason` is `null` the first time, or what changed: `workload-changed` (the app was updated), `enc-changed` (the platform was upgraded), `voucher-expired` (the approval expired). Without it, and with `screens: 'sdk'`, the SDK's screens do this for you. |
-| `transport: 'direct'` | Use the direct channel whatever the sign-in method, for an app that takes only direct calls on its own domain. Needs `audience`. |
+| `transport: 'direct'` | Use the direct channel whatever the sign-in method, for an app that takes only direct calls on its own domain. Needs `audience`. A channel that is already sealed is never turned into a direct one: `app()` rejects with a `ConnectError` `failed` ("is sealed, and this sign-in can only reach it directly"), and the channel stays as it is. |
 | `silent: true` | Never ask the wallet. Without an approval for the host, `app()` rejects with an `ApprovalRequiredError` whose `reason` is `null` the first time, or what changed. For channels a page sets up in the background, before the person has asked for anything. |
 
 ### `token(audience?)`
@@ -232,7 +232,11 @@ new Privasys.AuthFrame({
 });
 ```
 
-A page that draws its own screens sets `screens: 'app'`, and then reads `channel.ended`, `onApproval` and the [errors](#errors).
+A page that draws its own screens sets `screens: 'app'`, and then reads `channel.ended`, `onApproval` and the [errors](#errors). A headless page can get every screen as data instead, with the same words, buttons and flow: see [a headless gate](#your-own-design-a-headless-gate).
+
+The screens' styles are a constructed stylesheet in their own shadow root, so a page whose Content-Security-Policy allows only `style-src 'self'` shows them as designed.
+
+When your app's account cannot pay for the attributes a sign-in asks for, `connect()` rejects with an `InsufficientCreditsError` and the SDK also shows "Not available right now" (`no-credits`), which says that nothing was shared or charged.
 
 ## Session
 
@@ -294,6 +298,7 @@ Never build a new `AuthFrame` to recover a channel.
 | | `InsufficientCreditsError` (a `ConnectError`, `code: 'failed'`) | Your billing account cannot cover the requested government-verified attributes. The person was never prompted: top up and retry. |
 | `app()`, `token()`, `renew()` | `AuthFrame: not signed in; call connect() first` | There is no session. |
 | `app()` | `AuthFrame: app() needs an audience …` | A direct channel was needed and no `audience` was given. |
+| `app()` | `ConnectError` `failed`, "is sealed, and this sign-in can only reach it directly" | The channel to this host is sealed, and the session (or `transport: 'direct'`) would reach it directly. The channel is never downgraded in place: sign in with the wallet. |
 | `app()` with `silent: true` | `ApprovalRequiredError` (`reason`: `null` or what changed; its message is `approval-required[:<reason>]`) | The wallet would have to approve the host. Call `app()` again without `silent`, or `reconnect()`, from a person's action. |
 | `request()`, `stream()`, `fetch()` | `RequestTimeoutError` (`timeout` in ms) | The app did not answer in time. The request may still have run: do not repeat a write without checking. |
 | `reconnect()`, `reconnectPrompt()` | `ConnectError` `failed`, "was sealed …" | The new sign-in could only reach the app directly. The channel stays stopped; sign in with the wallet. |
@@ -355,6 +360,41 @@ const session = await auth.connect();
 A social sign-in opens its popup on `privasys.id`, at the address the frame names, from the click on your page; the SDK does this for you. Set every label as text and show `qrSvg` as an image, never as markup. Passkeys are not offered headless, because a passkey ceremony needs the click inside the frame: use the visible gate where passkeys matter. `theme` and `legal` still style what the frame draws itself, such as the `linkIdentity()` modal.
 
 A complete page in the style of the GOV.UK Design System is in the repository: [`sdk/examples/headless`](https://github.com/Privasys/identity-platform/tree/main/sdk/examples/headless).
+
+### The screens, headless
+
+A headless page can draw [the SDK's screens](#the-sdks-screens) with its own components: give `headless` an `onScreen` callback, and an `onBanner` one for the banner. The SDK then hands you each screen as plain data, runs the same flow, and draws nothing itself.
+
+```ts
+const auth = new Privasys.AuthFrame({
+  clientId: 'my-site', appName: 'My Site',
+  headless: {
+    onOptions: (options, gate) => drawSignIn(options, gate),
+    onState: (state) => drawSignInState(state),
+    onScreen: (screen) => (screen ? drawScreen(screen) : closeScreen()),
+    onBanner: (banner) => (banner ? drawBanner(banner) : closeBanner()),
+  },
+});
+```
+
+```ts
+interface HeadlessScreen {
+  id: string;              // new-version, platform, expired, invalid, first, spend, waiting, not-approved,
+                           // unreachable, restoring, busy, not-responding, signed-out, signed-in-again,
+                           // update-needed, signin-unavailable, no-credits
+  reason?: string | null;  // an approval screen's reason: workload-changed, enc-changed, voucher-expired, ...
+  art: string;             // the illustration that fits: new-version, platform, phone, secure-channel, ...
+  title: string; description: string; bullets: string[];   // the explanation
+  request: string; heading: string; text: string;          // the action side
+  steps?: { label: string; state: 'done' | 'now' | 'todo' }[];
+  facts?: { label: string; value: string }[];               // "Time left", and so on
+  actions: { key: string; label: string; hint?: string; wallet?: boolean; run: () => void }[];
+  links: { key: string; label: string; run: () => void }[];
+  close?: () => void;
+}
+```
+
+`onScreen` is called again whenever the screen changes (a countdown, once a second) and with `null` when it goes. Call an action's `run` when the person presses it: the SDK asks the wallet only then. Every text is plain text, ready for your own wording by `id` and `key`, and every callback may be called more than once; one from a screen that has gone does nothing. Without `onScreen`, a headless page gets no screens.
 
 ## The person's name and email
 
