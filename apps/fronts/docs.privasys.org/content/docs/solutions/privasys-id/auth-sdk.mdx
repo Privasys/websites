@@ -20,7 +20,9 @@ Every integration below uses **one `AuthFrame` per page**. Start from the row th
 | Talks to several enclave apps | The same frame, `app(host)` once per host. Never a sign-in per host, never a frame per host. | [Talk to several enclaves](/tutorials/several-enclaves) |
 | Serves wallet users and people who sign in with a passkey or an external identity provider | `app(host, { audience: 'app:<app id>' })`, with `host` the app's own domain in direct mode: sealed for wallet users, direct for everyone else. | [Passkeys and external identity providers](/tutorials/passkeys-and-external-providers) |
 | Reaches an app that takes only direct calls | `app(host, { audience, transport: 'direct' })`: HTTPS with an audience token, whatever the sign-in method. | [Passkeys and external identity providers](/tutorials/passkeys-and-external-providers#apps-that-take-only-direct-calls) |
-| Draws its own sign-in buttons | `headless: { onOptions, onState }`. The frame still runs every flow. | [A headless gate](#your-own-design-a-headless-gate) |
+| Draws its own sign-in buttons | `headless: { onOptions, onState }`, and `onScreen`, `onBanner` for the screens around sealed channels. The frame still runs every flow. | [A headless gate](#your-own-design-a-headless-gate) |
+| Draws its own screens around sealed channels | `screens: 'app'`, then `channel.ended`, `onApproval` and `reconnect()`. By default the SDK draws them. | [The SDK's screens](#the-sdks-screens) |
+| Asks the person to approve an operation on its app's key | `approve(request)`, from a click, with the request your control plane made. | [`approve()`](#approverequest) |
 | Is a page of the identity provider itself | `IdpGate`, from `@privasys/auth/idp`. Other sites never need it. | [IdpGate](#idpgate-the-identity-providers-own-pages) |
 
 ## Loading it

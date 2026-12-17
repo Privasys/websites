@@ -25,7 +25,7 @@ sequenceDiagram
   S->>U: start, with channel.fetch and channel.webSocket
   U->>E: fetch("/api/..."), over the channel
   U->>E: new WebSocket("/events"), over the channel
-  Note over S: channel stops (app updated): reconnectPrompt()
+  Note over S: channel stops (app updated): the SDK's screen, one tap in the wallet
 ```
 
 Your enclave app serves the UI and its API as usual. Nothing in the app changes: on a sealed channel each request reaches it as a plain HTTP request with the signed-in person in `X-Privasys-Sub`.
@@ -122,17 +122,9 @@ window.WebSocket = ShellWebSocket as unknown as typeof WebSocket;
 
 The enclave forgets an idle sealed session after fifteen minutes; the SDK opens it again by itself, and the UI notices nothing. Two things need the person: your app or the platform under it was updated (the wallet must approve the new version), or the Privasys ID session ended. The channel's state then becomes `signed-out`, and `channel.ended` says which.
 
-Show the ready-made card. It explains what happened, waits for the person to press Reconnect, signs them in again if needed, asks the wallet for the one approval, and brings back the **same** channel, so the UI keeps running:
+The shell does nothing: the SDK shows its own screen over the UI. It explains what happened ("Approve the new version", "Your session ended", ...), waits for the person's tap, signs them in again if needed, asks the wallet for the one approval, and brings back the **same** channel, so the UI keeps running. While a channel reopens by itself, a small banner says so. The screens use the gate's layout and `theme`; reword or translate them with `screenTexts`.
 
-```ts
-channel.onState((state) => {
-  if (state === 'signed-out') auth.reconnectPrompt(APP_HOST).catch(() => { /* closed by the person */ });
-});
-```
-
-The card follows your gate's `theme`, and its texts can be translated with `texts`. To draw your own instead, read `channel.ended.reason` (`workload-changed`, `enc-changed`, `voucher-expired`, `signed-out`, …) and call `auth.reconnect(APP_HOST)` from your button.
-
-Never reconnect without the person: a reconnect can put a request on their phone.
+To draw your own screens instead, set `screens: 'app'` on the frame, read `channel.ended.reason` (`workload-changed`, `enc-changed`, `voucher-expired`, `signed-out`, ...) and call `auth.reconnect(APP_HOST)` from your button. Never reconnect without the person: a reconnect can put a request on their phone. See [the SDK's screens](/solutions/privasys-id/auth-sdk#the-sdks-screens).
 
 ## What the shell no longer needs
 
@@ -141,7 +133,7 @@ Shells written before these APIs carried their own versions of each of these. Wi
 - **A request queue.** The SDK orders sealed requests itself.
 - **Adapters from the SDK's socket to `WebSocket`.** `channel.webSocket` is one.
 - **Reading reasons out of error messages.** `channel.ended` and `ApprovalRequiredError.reason` carry them.
-- **A recovery screen of your own.** `reconnectPrompt()` is one, unless you want your own design.
+- **Recovery screens of your own.** The SDK shows them, unless you set `screens: 'app'` for your own design.
 - **A check that the channel came back the same.** `reconnect()` resolves only with the same channel object, and never turns a sealed one direct.
 - **Timeouts around every call.** Requests have a deadline (`init.timeout`, 60 seconds by default).
 - **Back-off for sockets that will not open.** The SDK paces them.

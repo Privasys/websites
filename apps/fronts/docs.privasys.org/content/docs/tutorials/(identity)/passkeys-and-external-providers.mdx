@@ -158,6 +158,8 @@ new AuthFrame({
 
 Set every label as text. A social sign-in opens its popup on `privasys.id` from the click on your button; the SDK does this for you.
 
+A headless page that reaches sealed apps also gives `onScreen` and `onBanner`. The SDK then hands it, as data, every screen it would otherwise draw: an app update to approve in the wallet, a session that ended, an enclave that is restarting. Without `onScreen`, a headless page shows none of them. See [the screens, headless](/solutions/privasys-id/auth-sdk#the-screens-headless).
+
 Passkeys need a click inside the frame, so a headless gate offers the wallet and external providers only. A service whose public signs in with passkeys keeps the visible gate, with a theme, for them. A complete headless page in the style of the GOV.UK Design System is in [`sdk/examples/headless`](https://github.com/Privasys/identity-platform/tree/main/sdk/examples/headless).
 
 ## Apps that take only direct calls

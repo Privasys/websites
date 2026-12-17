@@ -1,6 +1,6 @@
 ---
 title: Talk to several enclaves
-description: One page, several enclave apps. One AuthFrame and one session for the whole site, app(host) for each app, the wallet's approvals shown to the person, and channels set up in the background without a prompt.
+description: One page, several enclave apps. One AuthFrame and one session for the whole site, app(host) for each app, the SDK's screens for the wallet's approvals, and channels set up in the background without a prompt.
 ---
 
 import { Cards, Card } from 'fumadocs-ui/components/card';
@@ -105,73 +105,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
 ## Step 3: A channel per app, and the approvals
 
-Every app is reached through one helper. It calls `app(host)` each time: the same host gives the same channel, so this is cheap, and a channel that stopped working is brought back by the same call.
+Every app is reached through one helper. It calls `app(host)` each time: the same host gives the same channel, so this is cheap.
 
 ```ts
 // enclave-channel.ts
-import type { AppChannel } from '@privasys/auth';
+import { ConnectError, type AppChannel } from '@privasys/auth';
 import { siteAuth } from './site-auth';
 
-/** A host waiting for the person's approval in the wallet, and why. */
-export interface PendingApproval {
-  host: string;
-  /** null for a first approval; 'workload-changed' when the app was updated,
-   *  'enc-changed' when the platform was upgraded, 'voucher-expired' when the approval expired. */
-  reason: string | null;
-}
-
-let pending: PendingApproval | null = null;
-const watchers = new Set<(p: PendingApproval | null) => void>();
-
-function setPending(p: PendingApproval | null): void {
-  pending = p;
-  for (const cb of watchers) cb(p);
-}
-
-/** Be told when a channel waits for the wallet, and when it stops waiting. */
-export function watchApproval(cb: (p: PendingApproval | null) => void): () => void {
-  watchers.add(cb);
-  cb(pending);
-  return () => watchers.delete(cb);
-}
-
 /** The channel to the app at `host`: at once when the wallet already approved
- *  it, otherwise after one tap on the phone. */
+ *  it, otherwise after the SDK's screen and one tap on the phone. */
 export async function enclaveChannel(host: string): Promise<AppChannel> {
   try {
-    return await siteAuth().app(host, {
-      onApproval: (reason) => setPending({ host, reason }),
-    });
+    return await siteAuth().app(host);
   } catch (err) {
-    throw explain(err);
-  } finally {
-    if (pending?.host === host) setPending(null);
+    // "Not now" on the SDK's screen, or a closed screen: the page stays as it is.
+    if (err instanceof ConnectError && err.code === 'cancelled') throw new Error('Not connected to ' + host);
+    throw err;
   }
 }
-
-/** Readable text for what app() reports. */
-function explain(err: unknown): Error {
-  const msg = err instanceof Error ? err.message : String(err);
-  if (msg.includes('not signed in')) return new Error('Your sign-in has ended. Sign in again, then retry.');
-  if (msg.includes('no-push')) return new Error('Your phone cannot be reached from this browser. Sign in again, then retry.');
-  if (msg.includes('timeout')) return new Error('The request was not approved in time. Retry, then approve it in your Privasys Wallet.');
-  return err instanceof Error ? err : new Error(msg);
-}
 ```
 
-A banner shows the approval while it waits, with the reason when something changed:
-
-```tsx
-export function ApprovalBanner() {
-  const [p, setP] = useState<PendingApproval | null>(null);
-  useEffect(() => watchApproval(setP), []);
-  if (!p) return null;
-  const why = p.reason === 'workload-changed' ? 'This app was updated since you approved it.'
-    : p.reason === 'enc-changed' ? 'The platform under this app was upgraded.'
-    : null;
-  return <div role="status">Approve {p.host} in your Privasys Wallet. {why}</div>;
-}
-```
+When an app needs the person's approval (its first use in this browser, an update, an upgraded platform, an expired approval), the SDK shows its own screen over the page: what changed, and an "Approve in Privasys Wallet" button. The wallet is asked only after that tap; then the screen counts down while the phone is asked, offers to send the notification again, and says so if the request was not answered. The page draws nothing for it. To use your own words, reword the screens with `screenTexts`; to draw them with your own components, see [the SDK's screens](/solutions/privasys-id/auth-sdk#the-sdks-screens).
 
 Every call to any app goes through the helper:
 
@@ -205,7 +159,7 @@ async function loadStatusBadge(): Promise<void> {
 }
 ```
 
-When the person presses "Connect", the ordinary `enclaveChannel()` asks the wallet, and the approval banner shows it.
+When the person presses "Connect", the ordinary `enclaveChannel()` shows the SDK's screen, which asks the wallet after their tap.
 
 ## Step 5: Apps the page learns later
 
@@ -219,7 +173,7 @@ Some pages learn their apps only after the frame exists: an app the person picks
 Each channel recovers on its own, and the others are unaffected:
 
 - **An idle timeout or a restart** of one enclave: its channel is `reconnecting` for a moment while the frame opens it again from the approval. Nothing for the page to do.
-- **An app updated, or its platform upgraded:** its channel moves to `signed-out`. The next `enclaveChannel(host)` asks the wallet for one tap, with the reason, and the same channel comes back working. The other apps' channels keep working.
+- **An app updated, or its platform upgraded:** its channel moves to `signed-out`, and the SDK's screen says what changed and asks for one tap in the wallet. The same channel comes back working. If the person chooses "Not now", a banner offers the approval later, and the next `enclaveChannel(host)` asks again. The other apps' channels keep working.
 - **The session ended** (signed out in another tab, or expired): every channel moves to `signed-out` and `onSessionChange` reports `null`. After the next sign-in, `enclaveChannel(host)` brings each channel back as the page needs it.
 
 Never build another `AuthFrame` to recover. The frame is the session; a second one is a second gate and a second renewal on the same storage.

@@ -30,14 +30,14 @@ sequenceDiagram
   P->>E: channel.request(...), sealed, X-Privasys-Sub asserted
   E-->>P: sealed responses, streams, WebSocket frames
   Note over I,E: the enclave forgets the channel: the frame opens it again silently
-  Note over I,W: the app or the platform changed: one tap in the wallet
+  Note over I,W: the app or the platform changed: the SDK's screen explains it, then one tap in the wallet
 ```
 
 Three things to hold on to:
 
 - **The page never holds a secret.** The sign-in, the tokens and the sealed channel's key all live in a frame on `privasys.id`. Your code gets a channel that seals on its behalf.
 - **The channel carries the person's identity.** Inside the enclave the runtime asserts it to your app as the `X-Privasys-Sub` header, so your app authenticates a sealed request by reading one header.
-- **The SDK keeps the session and the channel alive.** Your page follows their state; it does not manage them.
+- **The SDK keeps the session and the channel alive, and explains itself.** When the person is needed (an app update to approve, a session that ended, an enclave that is restarting), the SDK shows its own screens, in the sign-in gate's layout, over your page. Your page follows the session; it does not manage the channel.
 
 ## Step 1: Register your website as a client
 
@@ -155,21 +155,19 @@ siteAuth().onSessionChange((s) => {
 });
 ```
 
-**The channel.** The enclave forgets an idle sealed session after fifteen minutes, and on a restart. The frame opens it again silently from the app approval; the channel's state is `reconnecting` meanwhile. When the approval itself is refused (the app was updated, or the platform under it), or the session ended, the channel moves to `signed-out`, and `ended` says why. The ready-made card explains it to the person and brings the channel back with one press of Reconnect (a sign-in in the gate if the session ended, then one tap in the wallet if the app needs approving):
+**The channel.** The enclave forgets an idle sealed session after fifteen minutes, and on a restart. The frame opens it again silently from the app approval; the channel's state is `reconnecting` meanwhile, and a small banner at the top of the window says so. When the approval itself is refused (the app was updated, or the platform under it) or the session ended, the channel moves to `signed-out`, and the SDK shows the screen that explains why over your page: "Approve the new version", "Approve the updated platform", "Your session ended", and so on. The person's phone is asked only after they press the button on that screen. Once they approve, the **same** channel object works again: your transport, your open views and your in-memory state all survive.
 
-```ts
-api.onState((state, ended) => {
-  if (state !== 'signed-out') return;
-  if (ended?.needs === 'sign-in') return;        // signed out: onSessionChange shows the gate
-  siteAuth().reconnectPrompt(APP_HOST).catch(() => { /* closed: the page stays as it is */ });
-});
-```
+Your page writes no code for this. It may follow the channel's state to grey out a button, but it should not react to `signed-out` with a screen, a retry or a new sign-in of its own. What the page must **never** do is react to a failed request by tearing its frame down and starting a new sign-in.
 
-To draw it yourself, show your own message from `ended.reason` and call `siteAuth().reconnect(APP_HOST, { onApproval })` from its button. Either way the **same** channel object comes back, working. Your transport, your open views and your in-memory state all survive. What the page must **not** do is react to a failed request by tearing its frame down and starting a new sign-in.
+The screens follow your gate's `theme` and `pitch`, and every text can be reworded or translated with `screenTexts`. The list of screens and their keys is on [the SDK's screens](/solutions/privasys-id/auth-sdk#the-sdks-screens).
+
+<Callout type="info">
+To draw these screens yourself, either set `screens: 'app'` and handle `channel.ended`, `onApproval` and `reconnect()` (see [`app()`](/solutions/privasys-id/auth-sdk#apphost-opts) and [`reconnect()`](/solutions/privasys-id/auth-sdk#reconnecthost-opts-and-reconnectprompthost-opts)), or use a [headless gate](/solutions/privasys-id/auth-sdk#the-screens-headless) and get each screen as data, with the same words, buttons and flow. Passing `onApproval` to `app()` also opts that call out of the SDK's screens: the wallet is notified at once and your page shows the wait.
+</Callout>
 
 ## A complete provider
 
-The pieces above, as a React context. Signed-in views read `useApp()`; the gate shows over them only while the person is needed.
+The pieces above, as a React context. Signed-in views read `useApp()`; the gate shows over them only while the person is signed out, and the SDK's screens over them only while the person is needed.
 
 ```tsx
 const AppContext = createContext<{ api: AppChannel; me: Me } | null>(null);
@@ -179,7 +177,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [api, setApi] = useState<AppChannel | null>(null);
   const [me, setMe] = useState<Me | null>(null);
-  const [approval, setApproval] = useState<string | null | undefined>(undefined);
   const [error, setError] = useState('');
 
   // The session, from every tab of the site.
@@ -194,8 +191,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
     (async () => {
       try {
-        const ch = await siteAuth().app(APP_HOST, { onApproval: setApproval });
-        setApproval(undefined);
+        const ch = await siteAuth().app(APP_HOST);   // the SDK's screens ask for an approval if one is needed
         setApi(ch);
         setMe(await fetchMe(ch));
       } catch (e) {
@@ -204,19 +200,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     })();
   }, [session]);
 
-  // A channel that stopped: the ready-made card brings the same one back.
-  useEffect(() => {
-    if (!api) return;
-    return api.onState((state, ended) => {
-      if (state !== 'signed-out' || ended?.needs === 'sign-in') return;
-      siteAuth().reconnectPrompt(APP_HOST).catch(() => { /* closed by the person */ });
-    });
-  }, [api]);
-
   return (
     <>
       <div ref={gateRef} className={session ? 'hidden' : 'fixed inset-0'} />
-      {approval !== undefined && <ApproveInWallet reason={approval} />}
       {error && <Retry message={error} onRetry={() => { setError(''); siteAuth().connect({ container: gateRef.current! }); }} />}
       {api && me && <AppContext.Provider value={{ api, me }}>{children}</AppContext.Provider>}
     </>
@@ -224,13 +210,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 }
 ```
 
+There is no approval state and no reconnect handler: a channel that stops is brought back by the SDK's screens, and the same `api` keeps working. `app()` rejects with a `ConnectError` `cancelled` only when the person chose "Not now" on the first approval; the retry above covers it.
+
 Sign-out is `siteAuth().signOut()`. It ends your client's session on your site, in every tab, and every tab's `onSessionChange` receives `null`. Other sites the person uses are unaffected.
 
 ## What happens underneath
 
 - **The app approval.** During the sign-in the wallet attests your enclave, approves it, and uploads a signed approval to the identity provider that binds the enclave's identity key, the app's workload and the person's subject. The frame opens the sealed channel from that approval, which is why the channel carries the identity, and opens it again from the same approval later without the wallet.
 - **Idle and restarts.** The enclave keeps a sealed session for fifteen minutes of inactivity. The next request after that is refused; the frame opens the session again from the approval and replays the request. Requests that hit the refusal together share one reopening, because the enclave budgets them.
-- **Upgrades.** The approval pins the enclave's measurement. When your app is updated, or the platform under it, the enclave refuses the approval and names the reason; the channel moves to `signed-out`, and `app()` asks the wallet for one approval, which attests the new measurement. Nothing is signed out.
+- **Upgrades.** The approval pins the enclave's measurement. When your app is updated, or the platform under it, the enclave refuses the approval and names the reason; the channel moves to `signed-out`, the SDK's screen says what changed, and one tap asks the wallet for one approval, which attests the new measurement. Nothing is signed out.
+- **Spending.** An app that spends credits on the person's behalf needs their consent. When it has none, the SDK's "Allow spending" screen asks the wallet for it, and when the account has no credits left, its "No credits" screen says so.
 - **Renewal.** The access token is renewed in the background with a refresh token, coordinated across every tab of your site, so each refresh token is spent once. That coordination is one reason for the one-frame rule.
 
 ## Mistakes that cost the most
@@ -238,6 +227,7 @@ Sign-out is `siteAuth().signOut()`. It ends your client's session on your site, 
 - **Several frames.** Creating an `AuthFrame` per attempt, per component or per app, and destroying them around each other. Keep one per page; the SDK warns when a second is alive for the same client.
 - **A sign-in per app.** Reaching a second app by signing in again, or with a second client. Call `app(host)` on the same frame: the session is the same, and the wallet approves the new app with one tap.
 - **Rebuilding on a failure.** Treating any failed request as "connection lost" and starting over. A 401 inside the sealed envelope is your app's; a channel that stopped says so with `signed-out`, and `app()` brings it back.
+- **Screens of your own on top of the SDK's.** Showing an "approve in your wallet" message, or calling `reconnectPrompt()`, while the SDK shows its screens: the person sees two. Draw your own only with `screens: 'app'` or a headless gate.
 - **Your own retry loops.** Resuming in a loop, or asking the wallet again, when the first call did not return what you expected. The SDK's recovery is budgeted against the enclave's limits; a second loop on top of it is how a sign-in ends in a rate limit.
 - **Asking for attributes you do not use.** Every attribute asked for is a consent screen for the person and, for a first-time holder, an onboarding step before your page loads.
 - **Deriving the app host from the page's own address.** On a custom domain the sealed channel would be attested against the wrong name.
