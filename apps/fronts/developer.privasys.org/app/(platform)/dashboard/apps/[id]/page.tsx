@@ -2734,7 +2734,12 @@ function DeploymentsTab({ app, deployments, versions, enclaves, builds, token, o
             app_id: app.id,
             version_id: versionId,
             key_type: 'storage',
-            ...(version ? { version: versionLabel(version) } : {})
+            ...(version ? { version: versionLabel(version) } : {}),
+            // The profile being approved, which the wallet checks against the
+            // bound digest, and the profiles the key admits now, so the card
+            // can say what changes (e.g. a version without its egress rules).
+            ...(binding.profile ? { target_profile: JSON.stringify(binding.profile) } : {}),
+            ...(binding.currentProfiles ? { current_profiles: JSON.stringify(binding.currentProfiles) } : {})
         };
         // On binding v2 the approval also names the vaults it is for, so it
         // cannot be spent on another constellation.

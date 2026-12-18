@@ -1032,13 +1032,22 @@ export function vaultExportTarget(token: string, appId: string): Promise<VaultEx
 // pendingBinding pulls the operation-binding inputs for one staged profile out
 // of a listPending response: the vault recomputes the binding from these, so
 // they must come from the vault's own view, never from the client.
-export function pendingBinding(pending: VaultFanoutResult, pendingId: number): { digest: string; policyVersion: number } | null {
+//
+// profile and currentProfiles are for the approval card: the wallet recomputes
+// the digest from profile and refuses a mismatch, while currentProfiles (the
+// profiles that vault admits now) only ever add a "this changes" mark.
+export function pendingBinding(pending: VaultFanoutResult, pendingId: number): {
+    digest: string; policyVersion: number; profile?: unknown; currentProfiles?: unknown[];
+} | null {
     for (const v of pending.vaults ?? []) {
+        const current = (v as { current_profiles?: unknown }).current_profiles;
         for (const p of (v.pending ?? []) as Array<Record<string, unknown>>) {
             if (typeof p?.id === 'number' && p.id === pendingId && typeof p.profile_binding_digest === 'string') {
                 return {
                     digest: p.profile_binding_digest,
-                    policyVersion: typeof p.policy_version === 'number' ? p.policy_version : 0
+                    policyVersion: typeof p.policy_version === 'number' ? p.policy_version : 0,
+                    ...(p.profile && typeof p.profile === 'object' ? { profile: p.profile } : {}),
+                    ...(Array.isArray(current) ? { currentProfiles: current } : {})
                 };
             }
         }
