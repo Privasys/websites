@@ -337,7 +337,7 @@ The result of a sign-in goes to the page that runs it, so the identity provider 
 
 ### Signing in with no registration
 
-A page that leaves out `clientId` signs in as its own origin: the client id is `origin:` followed by the page's exact origin, such as `origin:https://www.example.com`, and its tokens carry that as `aud`. Nothing is registered and the identity provider keeps nothing about the site. The wallet names the site by its domain, with the full host beneath it, and says it is not registered with Privasys.
+A page that leaves out `clientId` signs in as its own origin: the client id is `origin:` followed by the page's exact origin, such as `origin:https://www.example.com`, and its tokens carry that as `aud`. There is no client record: nothing is registered. The wallet names the site by its domain, with the full host beneath it, and says it is not registered with Privasys.
 
 Such a client asks for `email` and `name` at most, and nothing that needs an account: `apps`, `spend`, `billingGrant` and priced attributes are refused. It signs in only through the frame, from a top-level page at exactly that origin. A server that accepts its tokens checks `aud` against the whole string, never a prefix or a domain. `sub` is per client, so registering the site later gives its users new ids. See [Sign people in to a website](/tutorials/website-sign-in).
 
