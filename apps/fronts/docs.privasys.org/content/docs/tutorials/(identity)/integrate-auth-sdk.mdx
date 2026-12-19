@@ -101,7 +101,7 @@ There is no rpId and no platform to configure: the rpId is always `privasys.id` 
 const session = await siteAuth().connect({ container: gateElement });
 ```
 
-That one call is the whole sign-in surface. On a return visit it resolves silently. Otherwise it renders the gate in your container: a QR code, or a notification to a phone this browser knows, and on a phone a button that opens the wallet.
+That one call is the whole sign-in surface. On a return visit it resolves silently. Otherwise it renders the gate in your container: a QR code, or a notification to every phone of a Privasys ID this browser knows, and on a phone a button that opens the wallet.
 
 It rejects with a `ConnectError`: `cancelled` when the person closed the gate, `timeout` when the sign-in was not completed in time, `failed` otherwise. The response to all three is the same: offer a retry that calls `connect()` again on the same frame.
 

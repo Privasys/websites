@@ -90,7 +90,7 @@ async function verifyAge(): Promise<Session> {
 }
 ```
 
-That is the whole client-side integration. The SDK renders the Privasys ID gate (a QR code, or a notification to a phone this browser knows), the ceremony runs on `privasys.id` and in the customer's wallet, and your page gets the session. Nothing about passports, enclaves, or vouchers appears in your code. The rpId and the platform are not settings: the SDK always uses `privasys.id` and places the page by its address (see [Sign-in concepts](/solutions/privasys-id/sign-in-concepts)).
+That is the whole client-side integration. The SDK renders the Privasys ID gate (a QR code, or a notification to the customer's phones when this browser knows their Privasys ID), the ceremony runs on `privasys.id` and in the customer's wallet, and your page gets the session. Nothing about passports, enclaves, or vouchers appears in your code. The rpId and the platform are not settings: the SDK always uses `privasys.id` and places the page by its address (see [Sign-in concepts](/solutions/privasys-id/sign-in-concepts)).
 
 ## Step 3: What the customer experiences
 

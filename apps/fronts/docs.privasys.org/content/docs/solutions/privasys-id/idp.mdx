@@ -104,6 +104,17 @@ A person's wallet can run on up to five phones. Each phone registers its own pas
 | `POST /devices/revoke` | Removes one phone from the main account. |
 | `POST`/`GET /devices/relay` | Sealed updates between a person's phones: memory only, fifteen minutes, read once. |
 
+### Sign-in notifications
+
+A browser asks for a sign-in by notification with a **reach handle**, never a phone's push token. A handle is 128 random bits, kept by the IdP as a hash only, names one identity and no phone, and lapses after 180 days unused. There are two kinds, and each route takes its own kind only:
+
+| Handle | Bound to | Given to | Kept in |
+| --- | --- | --- | --- |
+| Site handle (`prh1.`) | An identity, a client and the site's origin, as recorded at `/authorize` | The wallet that completed a sign-in, for that sign-in (`POST /wallet/reach-handle`) | The frame's storage for that site |
+| Browser handle (`prb1.`) | An identity only | The frame that redeemed a wallet's sign-in, once, with a proof by the frame key it proved at the code exchange (`POST /session/browser-handle`) | `privasys.id`'s own storage in that browser, read through a window the person's click opens |
+
+`POST /session/notify` sends to every phone of the handle's identity, sealed to each phone's own key, for a pending sign-in only: a site handle for its own client and origin, a browser handle for any site. The push carries a sealed reference and a fixed text; the phone fetches the request with a proof by its own key, and only the identity that was notified can complete that sign-in. The answer is the same whatever the handle, and calls are limited per caller, per handle and, for a site with no registered client, per site. `DELETE /wallet/reach-handles` forgets every handle of the identity, of both kinds.
+
 An identity's recovery key derives from the wallet's seed and a **recovery epoch** secret. Removing a phone moves every identity to a new epoch the removed phone never receives, so the copy of the seed it still holds opens nothing. A phrase recovery restores the seed and the data root from a backup sealed under the phrase, reads the epochs and the list of identities and phones from an encrypted registry kept on the main account, then removes every other phone from every identity at once. For recovery the IdP stores only a fingerprint of the phrase, ciphertext it cannot open (the sealed backup and the registry, each versioned so an older phone cannot overwrite a newer write), and one public key per identity.
 
 ## Service-account authentication

@@ -40,7 +40,7 @@ These four components are different surfaces of the same trust argument:
 A typical browser sign-in to a confidential workload:
 
 1. The embedding app loads the Auth SDK iframe.
-2. The user clicks "Sign in"; the iframe shows a QR code (or sends a push notification to a previously-paired wallet).
+2. The user clicks "Sign in"; the iframe shows a QR code, or, in a browser that remembers the user's Privasys ID, asks `privasys.id` to send a notification to every phone of it.
 3. The wallet scans the QR, opens an RA-TLS connection to the target enclave, verifies the attestation OIDs, shows the user what they are authenticating against, and prompts for biometric.
 4. Behind the biometric ceremony, the wallet calls a session-bootstrap on the enclave to establish a sealed session key, and binds the FIDO2 challenge to the attestation result + session.
 5. The IdP receives the assertion, recomputes the binding, mints a JWT carrying both the user identity and the attestation/session claims.

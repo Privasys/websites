@@ -327,7 +327,7 @@ The session lives in the frame's storage on `privasys.id`. Browsers keep that st
 | --- | --- |
 | Another tab or page of your site, same client | Signed in already. A sign-in, a renewal or a sign-out in one tab reaches every other through `onSessionChange`. Pages on subdomains of one registered domain count as one site. |
 | Another client on the same site | A sign-in of its own. A page is only given the session of a client that registered its origin. |
-| A site on another domain | A sign-in of its own, by design: the browser keeps each site's storage apart. On a browser that remembers the person's phone, it is a notification (below). |
+| A site on another domain | A sign-in of its own, by design: the browser keeps each site's storage apart. On a browser that remembers the person's Privasys ID, it is a notification to their phones (below). |
 
 The frame renews the session's token in the background. Renewal is coordinated across the tabs of the site, so one tab renews at a time and each refresh token is spent once.
 
@@ -337,13 +337,21 @@ The result of a sign-in goes to the page that runs it, so the identity provider 
 
 ### One QR code per browser
 
-After a wallet sign-in the gate asks "Trust this device?". A person who agrees is remembered by `privasys.id` itself, in that browser. On a site they have never used, pressing the Privasys ID button opens a small `privasys.id` window for a moment to read that, and their phone gets a notification. They scan a QR code once per browser, not once per site.
+After a wallet sign-in by QR code, the gate asks "Trust this device?". It asks too when a notification was sent and the person scanned the code instead, perhaps with another phone. A person who agrees is remembered in that browser twice over:
 
-The window opens from the person's click, so start sign-in from a click. A headless page gets the same behaviour: the SDK opens the window for it. A site that sets `Cross-Origin-Opener-Policy: same-origin` cuts the window off from the page, and the gate shows the QR code there.
+- **By your site.** The frame keeps a handle from `privasys.id` that works for your site only. The next sign-in sends a notification to every phone of that Privasys ID, including a phone added later.
+- **By `privasys.id` itself**, for every site. On a site they have never used, pressing the Privasys ID button opens a small `privasys.id` window for a moment to read that, and every phone of that Privasys ID gets a notification. They scan a QR code once per browser, not once per site.
+
+Neither handle names a phone or reaches the relay: `privasys.id` sends the notification, sealed to each phone, and only the Privasys ID it was sent to can complete that sign-in. The lock screen shows a fixed "Sign-in request"; the wallet reads which site asks from `privasys.id`, never from the notification.
+
+A browser that remembered one phone under an earlier SDK is moved over once: after a sign-in approved on that phone, the gate says "Sign-in notifications from this browser now reach all your phones." with an OK button.
+
+The window opens from the person's click, so start sign-in from a click. A headless page gets the same behaviour: the SDK opens the window for it, but a headless gate never asks "Trust this device?", because the person cannot see it. A site that sets `Cross-Origin-Opener-Policy: same-origin` cuts the window off from the page, and the gate shows the QR code there.
 
 ### Several phones, several accounts
 
-- **Several phones.** A browser can remember more than one Privasys ID. The gate then lists them by the name the wallet gives the phone, with "Forget" beside each and "Use another Privasys ID" for a new one. Signing out keeps the list.
+- **Several phones.** One Privasys ID on several phones is one entry: its notification reaches all of them.
+- **Several Privasys IDs.** A browser can remember more than one. The gate then lists them as "Privasys ID · added with" the phone that was used to trust the browser, with "Forget" beside each and "Use another Privasys ID" for a new one. With more than one, the gate sends nothing until the person picks one. Signing out keeps the list.
 - **Several provider accounts.** Google, Microsoft and GitHub show their own account chooser on every sign-in, so the person picks the account rather than the browser. The gate keeps no list of accounts.
 
 ## Your own design: a headless gate
