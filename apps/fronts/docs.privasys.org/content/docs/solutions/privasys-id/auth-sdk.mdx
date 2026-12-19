@@ -99,7 +99,8 @@ Create the frame once for the life of the page and keep it. A module-level insta
 | `billingGrant` | An opaque billing grant: the cost of any paid disclosure this sign-in triggers goes to the grant's issuer. |
 | `privacyPolicyUrl` | Your privacy policy, shown when attributes are shared. |
 | `screens` | Who draws the screens around the sealed channels: `'sdk'` (the default) shows [the SDK's own](#the-sdks-screens); `'app'` leaves them to your page. A `headless` gate gets them as data through `headless.onScreen` (see [a headless gate](#your-own-design-a-headless-gate)), or none without it. |
-| `screenTexts` | Words of the SDK's screens, to reword or translate, keyed `<screen>.<part>` or by a button's key; see [the SDK's screens](#the-sdks-screens). Plain text; `{app}` is your app's name. |
+| `screenTexts` | Words of the SDK's screens, to reword, keyed `<screen>.<part>` or by a button's key; see [the SDK's screens](#the-sdks-screens). Plain text; `{app}` is your app's name. |
+| `locale` | The language of the sign-in and the screens, as a language tag (`'fr'`, `'de-AT'`). Default: the browser's languages. See [languages](#languages). |
 | `timeout` | How long the gate waits, in ms. Default 120 000. |
 | `authOrigin` | The identity provider's origin. Default `https://privasys.id`. |
 | `brokerUrl` | The wallet relay. Default `wss://relay.privasys.org/relay`. |
@@ -209,6 +210,10 @@ Asks the person to approve an operation on a key of an app your site stands for,
 
 It needs a session signed in with the Privasys Wallet. privasys.id refuses a key of an app your client does not stand for, a page that is not one of your client's, and a second approval while one is open for the same session. It rejects with a `ConnectError`: `cancelled` when the person closes or declines it, `failed` otherwise. Call it from a click: it puts a request on the person's phone.
 
+### `setLocale(tag)`
+
+Changes the language of the sign-in and the screens, for a page with its own language switcher. An open sign-in redraws in the new language. A value that is not a language tag throws. See [languages](#languages).
+
 ### `cancel()` and `destroy()`
 
 `cancel()` closes the gate in progress: `connect()` rejects with `cancelled`. `destroy()` removes every frame and closes every channel; the instance cannot be used afterwards. Destroy a frame only when the page itself goes away.
@@ -235,12 +240,12 @@ With `screens: 'sdk'` (the default), the SDK draws the screens around the sealed
 
 While a channel reconnects on its own, a small banner at the top of the window says so and leaves the page usable. When a channel stops mid-session, the screen that explains why appears by itself. By default the SDK asks the person's phone only after they press a button on its screen: "Not now" closes the screen, `app()` then rejects with a `ConnectError` `cancelled`, and the banner offers to approve later. This is what the SDK does by itself, not a limit on your page: a page can always ask the wallet at once, with `onApproval`.
 
-Each screen has a `title`, `description`, `bullet1` to `bullet3` (left panel), `request`, `heading` and `text` (right panel). Reword any of them with `screenTexts`, keyed `<screen>.<part>`, and the buttons by their key (`approve`, `not-now`, `send-again`, `cancel`, `ask-again`, `try-again`, `try-now`, `close`, `sign-in`, `reconnect`, `reload`, `banner`):
+The screens are drawn in the page's [language](#languages). Each screen has a `title`, `description`, `bullet1` to `bullet3` (left panel), `request`, `heading` and `text` (right panel). `request` is a whole sentence with `{app}` where the app's name goes ("{app} asks for your approval"); one without `{app}` is drawn after the name. Reword any of them with `screenTexts`, keyed `<screen>.<part>`, and the buttons by their key (`approve`, `not-now`, `send-again`, `cancel`, `ask-again`, `try-again`, `try-now`, `close`, `sign-in`, `reconnect`, `reload`, `banner`):
 
 ```ts
 new Privasys.AuthFrame({
   clientId: 'my-site', appName: 'My Site',
-  screenTexts: { 'new-version.heading': 'Approuver la nouvelle version', 'not-now': 'Plus tard' },
+  screenTexts: { 'new-version.heading': 'Approve the new version of My Site', 'not-now': 'Later' },
 });
 ```
 
@@ -249,6 +254,19 @@ A page that draws its own screens sets `screens: 'app'`, and then reads `channel
 The screens' styles are a constructed stylesheet in their own shadow root, so a page whose Content-Security-Policy allows only `style-src 'self'` shows them as designed.
 
 When your app's account cannot pay for the attributes a sign-in asks for, `connect()` rejects with an `InsufficientCreditsError` and the SDK also shows "Not available right now" (`no-credits`), which says that nothing was shared or charged.
+
+## Languages
+
+The sign-in and the SDK's screens come in English (en-GB) and 25 other languages: Bulgarian, Croatian, Czech, Danish, Dutch, Estonian, Finnish, French, German, Greek, Hungarian, Irish, Italian, Latvian, Lithuanian, Maltese, Polish, Portuguese, Romanian, Russian, Slovak, Slovenian, Spanish, Swedish and Welsh: the languages of the Privasys Wallet, in the same words where the page and the phone say the same thing.
+
+By default the SDK follows the browser's languages. A page that knows its visitor's language passes `locale`, and a page with its own language switcher calls `setLocale()`. A tag is matched to the closest language (`de-AT` is German, `pt-BR` Portuguese), and anything else is English. There is no language menu in the sign-in: your site's own switcher drives it.
+
+```ts
+const auth = new Privasys.AuthFrame({ appName: 'Example', locale: document.documentElement.lang });
+languageMenu.onchange = (e) => auth.setLocale(e.target.value);
+```
+
+The page chooses a language, never the words of the sign-in: Privasys provides the translations, and the frame on `privasys.id` accepts only a translation whose digest is built into it, checked key by key, so no page and no change on the server can reword "Trust this device?" or the "Secured by Privasys ID" seal. Anything wrong leaves the sign-in in English. The screens your page draws take `screenTexts` on top of the translation, as before. The phone shows the person's own wallet language, whatever the site's.
 
 ## Session
 
@@ -411,7 +429,9 @@ interface HeadlessScreen {
   reason?: string | null;  // an approval screen's reason: workload-changed, enc-changed, voucher-expired, ...
   art: string;             // the illustration that fits: new-version, platform, phone, secure-channel, ...
   title: string; description: string; bullets: string[];   // the explanation
-  request: string; heading: string; text: string;          // the action side
+  requestLine: string;     // the request line, a whole sentence with the app's name: draw it as it is
+  request: string;         // the words after the name, for pages written before requestLine
+  heading: string; text: string;                            // the action side
   steps?: { label: string; state: 'done' | 'now' | 'todo' }[];
   facts?: { label: string; value: string }[];               // "Time left", and so on
   actions: { key: string; label: string; hint?: string; wallet?: boolean; run: () => void }[];
