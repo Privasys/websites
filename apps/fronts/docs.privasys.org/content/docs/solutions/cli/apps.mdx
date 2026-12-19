@@ -148,7 +148,10 @@ privasys apps rotate-key my-app          # online re-key; data is never re-encry
 privasys apps export-key my-app --out f  # only for a key created with --exportable: take it out (local file only, never printed)
 privasys apps migrate-constellation my-app   # move the key onto a new vault constellation, gracefully
 privasys apps retire-measurement my-app <workload-digest>   # stop releasing the key to an older version
+privasys apps retire-measurement my-app --profile-digest <hex>   # stop releasing it to exactly one profile
 ```
+
+`apps measurements` lists each profile the key is released to, with its PROFILE_DIGEST and its network rules (EGRESS). Two profiles of the same version and runtime can differ only by their network rules; `--profile-digest` retires the one the running app does not attest and keeps the one it does. It needs CLI v0.82.15 or later.
 
 On a key whose vaults require your approval for every change, these commands ask for it in your wallet:
 
