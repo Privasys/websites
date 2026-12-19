@@ -15,7 +15,7 @@ Every integration below uses **one `AuthFrame` per page**. Start from the row th
 
 | Your site | What you write | Guide |
 | --- | --- | --- |
-| Signs people in, talks to no enclave app | `new AuthFrame({ clientId, appName })`, then `connect()`. Use `session.token` with your own back end. | [Integrating the auth SDK](/tutorials/integrate-auth-sdk) |
+| Signs people in, talks to no enclave app | `new AuthFrame({ appName })`, then `connect()`. Your server checks `session.token`. No registration needed. | [Sign people in to a website](/tutorials/website-sign-in) |
 | Talks to one enclave app | Add `apps: [host]` so the sign-in also approves the app, then `app(host)` for the channel. | [Integrating the auth SDK](/tutorials/integrate-auth-sdk) |
 | Talks to several enclave apps | The same frame, `app(host)` once per host. Never a sign-in per host, never a frame per host. | [Talk to several enclaves](/tutorials/several-enclaves) |
 | Serves wallet users and people who sign in with a passkey or an external identity provider | `app(host, { audience: 'app:<app id>' })`, with `host` the app's own domain in direct mode: sealed for wallet users, direct for everyone else. | [Passkeys and external identity providers](/tutorials/passkeys-and-external-providers) |
@@ -80,7 +80,7 @@ Create the frame once for the life of the page and keep it. A module-level insta
 
 | Option | Meaning |
 | --- | --- |
-| `clientId` | **Required.** Your website's client at the identity provider. One per website. |
+| `clientId` | Your website's registered client at the identity provider. One per website. Leave it out to sign in with no registration, as `origin:` followed by the page's origin; see [signing in with no registration](#signing-in-with-no-registration). |
 | `appName` | **Required.** Shown on the gate, in the wallet's approvals and in its list of sessions. |
 | `apps` | Enclave hosts (host names, no scheme) the wallet approves within the sign-in itself, up to 16. One tap signs the person in and approves them, so `app(host)` opens their sealed channels without asking again. Has no effect on a passkey or external sign-in. |
 | `scope` | Scopes to request: `openid` (always included), `email`, `profile`, `phone`, `identity`, `offline_access`. Default `['openid', 'offline_access']`. Keep `offline_access`: renewal and audience tokens need the refresh token it brings. |
@@ -334,6 +334,12 @@ The frame renews the session's token in the background. Renewal is coordinated a
 ### The page's origin
 
 The result of a sign-in goes to the page that runs it, so the identity provider checks that page's origin against your client: the origin of one of its redirect URIs, or one of its registered page origins (`PUT /api/v1/oauth-clients/{client_id}/origins`, for the client's owner). Register every origin your pages are served from, including a custom domain.
+
+### Signing in with no registration
+
+A page that leaves out `clientId` signs in as its own origin: the client id is `origin:` followed by the page's exact origin, such as `origin:https://www.example.com`, and its tokens carry that as `aud`. Nothing is registered and the identity provider keeps nothing about the site. The wallet names the site by its domain, with the full host beneath it, and says it is not registered with Privasys.
+
+Such a client asks for `email` and `name` at most, and nothing that needs an account: `apps`, `spend`, `billingGrant` and priced attributes are refused. It signs in only through the frame, from a top-level page at exactly that origin. A server that accepts its tokens checks `aud` against the whole string, never a prefix or a domain. `sub` is per client, so registering the site later gives its users new ids. See [Sign people in to a website](/tutorials/website-sign-in).
 
 ### One QR code per browser
 

@@ -1,0 +1,108 @@
+---
+title: Sign people in to a website
+description: Add wallet sign-in to any website with one script tag and no registration. The Auth SDK draws the sign-in, your server checks the token against Privasys ID's public keys, and your site keeps its own session.
+---
+
+import { Cards, Card } from 'fumadocs-ui/components/card';
+
+This tutorial adds Privasys ID sign-in to a website that has its own back end and talks to no enclave app: biometric sign-in on the person's phone, no password, and no personal data shared unless they choose to. There is nothing to register and no secret to keep. A complete, runnable version is the [website auth example](https://github.com/Privasys/website-auth-example).
+
+<Callout type="info">
+A page that talks to an enclave app follows [Integrating the auth SDK](/tutorials/integrate-auth-sdk) instead: approving apps needs a registered client.
+</Callout>
+
+## What you are building
+
+```mermaid
+sequenceDiagram
+  participant P as Your page (Auth SDK)
+  participant W as Privasys Wallet
+  participant ID as Privasys ID
+  participant S as Your server
+
+  P->>ID: connect(): the SDK shows the sign-in
+  W->>ID: Face ID or fingerprint, consent
+  ID-->>P: access token for origin:https://www.example.com
+  P->>S: POST /api/session, Authorization: Bearer <token>
+  S->>ID: public keys (https://privasys.id/jwks), cached
+  S-->>P: its own session cookie
+```
+
+## Step 1: Load the SDK
+
+```html
+<script src="https://privasys.id/auth/v1/privasys-auth-client.iife.js"></script>
+```
+
+## Step 2: Sign in
+
+Create one `AuthFrame` for the life of the page. With no `clientId`, your site signs in as itself, named by its address: Privasys ID issues its tokens for `origin:` followed by the page's exact origin, such as `origin:https://www.example.com`.
+
+```ts
+const auth = new Privasys.AuthFrame({
+  appName: 'Example',
+  scope: ['openid', 'offline_access', 'email'],   // leave out 'email' to share nothing but an id
+});
+
+auth.onSessionChange(async (session) => {
+  if (!session) return fetch('/api/logout', { method: 'POST' });
+  await fetch('/api/session', { method: 'POST', headers: { Authorization: `Bearer ${session.token}` } });
+});
+
+signInButton.onclick = () => auth.connect();
+```
+
+The SDK draws the whole sign-in: a QR code to scan with the wallet, a notification to a phone the person used before, and passkeys or external providers for people without the wallet. Start it from a click.
+
+The wallet names your site by its domain, with the full host beneath it, and tells the person the site is not registered with Privasys. On `http://localhost` it says the site is a development site on their computer.
+
+## Step 3: Check the token on your server
+
+Your server accepts a token only when all of these hold:
+
+| Check | Why |
+| --- | --- |
+| Signature by a key from `https://privasys.id/jwks`, ES256 | Only Privasys ID issues it. |
+| `iss` is `https://privasys.id` | The issuer. |
+| `aud` is exactly `origin:` followed by your site's origin, such as `origin:https://www.example.com` | This binds the token to your site. Compare the whole string: `https://example.com`, `https://www.example.com` and `http://localhost:3000` are different sites, and a token for one must not open a session on another. Never compare a prefix or a domain. |
+| `exp` has not passed | Tokens are short-lived. |
+| `typ` claim is `at+jwt` | An access token. An ID token has the same audience and must not open a session. |
+
+With [jose](https://github.com/panva/jose) in Node.js:
+
+```ts
+import { createRemoteJWKSet, jwtVerify } from 'jose';
+
+const JWKS = createRemoteJWKSet(new URL('https://privasys.id/jwks'));
+const AUDIENCE = 'origin:https://www.example.com';   // your site's exact origin
+
+async function verifyAccessToken(token: string) {
+  const { payload } = await jwtVerify(token, JWKS, {
+    issuer: 'https://privasys.id',
+    audience: AUDIENCE,
+    algorithms: ['ES256'],
+  });
+  if (payload.typ !== 'at+jwt') throw new Error('not an access token');
+  return payload;   // payload.sub: the person's id for your site
+}
+```
+
+Then open a session of your own, in an `HttpOnly` cookie, keyed on `sub`. `sub` is the person's id **for your site only**: another site sees another id for the same person. `email` and `name` are present only when you ask for them and the person agrees to share them.
+
+## What a site with no registration can do
+
+- Ask for `email` and `name`. Nothing that needs an account: no app approvals (`apps`), spending (`spend`), billing grants or priced attributes.
+- Sign in only through the SDK's sign-in frame, from a page served at the exact origin its tokens name, and not from inside another site's frame.
+- Sign-ins per site are rate-limited, generously for a website's traffic.
+
+## Registering later
+
+Register your website in the [developer portal](https://developer.privasys.org) (**Dashboard → Attributes → Relying parties**) when you need more, or want your own name on the sign-in. Then pass its `clientId` to `AuthFrame` and check `aud` against that client id.
+
+**Registering changes your users' ids.** `sub` is per client, so a person who signed in with no registration gets a new `sub` under your registered client. Register before you have users, or plan to match the accounts, by a verified email for instance.
+
+<Cards>
+  <Card title="Website auth example" href="https://github.com/Privasys/website-auth-example" />
+  <Card title="Auth SDK reference" href="/solutions/privasys-id/auth-sdk" />
+  <Card title="Sign-in concepts" href="/solutions/privasys-id/sign-in-concepts" />
+</Cards>

@@ -2,6 +2,7 @@
     "title": "Sign-in and Identity",
     "defaultOpen": false,
     "pages": [
+        "website-sign-in",
         "integrate-auth-sdk",
         "existing-web-app",
         "several-enclaves",

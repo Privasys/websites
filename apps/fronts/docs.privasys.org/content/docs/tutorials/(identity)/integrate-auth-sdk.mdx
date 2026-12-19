@@ -41,7 +41,7 @@ Three things to hold on to:
 
 ## Step 1: Register your website as a client
 
-Registration is operator-assisted today: [contact us](mailto:contact@privasys.org) and we register the client during onboarding. You get a `client_id`, one for your website, and the list of attributes your client may ever ask for is fixed on the client record. Register every origin your pages are served from, a custom domain included.
+Sign in to the [developer portal](https://developer.privasys.org) and create a client under **Dashboard → Attributes → Relying parties**. You get a `client_id`, one for your website, and the list of attributes your client may ever ask for is fixed on the client record. Approving apps needs a registered client; a site that only signs people in can skip this step, see [Sign people in to a website](/tutorials/website-sign-in). Register every origin your pages are served from, a custom domain included.
 
 Your enclave app also serves the page itself in the clear. The enclave serves unsealed responses only for the route prefixes you declare on the app (the root document and its assets); every other route is reached through the sealed channel. Keep the page on hash routing or declare each page route. [Serve a web app from an enclave](/tutorials/web-app-surfaces) shows the declaration.
 
