@@ -52,7 +52,7 @@ auth.onSessionChange(async (session) => {
 signInButton.onclick = () => auth.connect();
 ```
 
-The SDK draws the whole sign-in: a QR code to scan with the wallet, a notification to a phone the person used before, and passkeys or external providers for people without the wallet. Start it from a click.
+The SDK draws the whole sign-in: a QR code to scan with the wallet, a notification to every phone of a Privasys ID this browser knows, and passkeys or external providers for people without the wallet. Start it from a click.
 
 The wallet names your site by its domain, with the full host beneath it, and tells the person the site is not registered with Privasys. On `http://localhost` it says the site is a development site on their computer.
 
