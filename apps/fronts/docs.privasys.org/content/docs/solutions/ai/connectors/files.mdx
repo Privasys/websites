@@ -1,0 +1,57 @@
+---
+title: Files
+description: Let an agent find and read documents in Google Drive, OneDrive and SharePoint, and save notes in one folder.
+---
+
+The Files connector lets an agent find a document and read it as text. It can also save a note, in one folder of its own.
+
+This connector is for files you keep at Google or Microsoft. The agent reaches your [Privasys Drive](/solutions/drive/overview) directly.
+
+Approval, credentials and withdrawing access work [the same way for every connector](/solutions/ai/connectors).
+
+## What you can ask
+
+- "Find the latest version of the supplier contract and tell me when it ends."
+- "What changed in the project folder this week?"
+- "Compare the two budget spreadsheets."
+- "Save this summary with my files."
+
+## Supported accounts
+
+| Account | What it covers |
+|---|---|
+| Google Drive | My Drive and shared drives |
+| OneDrive | Your personal or work OneDrive |
+| SharePoint | The document libraries of sites you follow or used recently |
+
+You connect with a Google or Microsoft sign-in. Other providers are not supported.
+
+## What an agent receives
+
+An agent receives text, never the file. The connector reads:
+
+- Word, Excel, PowerPoint and PDF documents
+- Google Docs, Sheets and Slides
+- HTML, CSV, JSON, Markdown and plain text
+
+Files can be up to 25 MB. For anything else, such as a picture or a scan, the agent sees only details like the name, size and date.
+
+## What an agent can change
+
+It can save a text or Markdown file in a folder called `Privasys`, at the top of your drive. It never overwrites a file: if the name is taken, it adds a number.
+
+It cannot delete, move, rename or share anything.
+
+Reading and saving are separate permissions. The request on your phone says which ones the app wants, and you approve or refuse it as a whole. Files are read when they are needed and are not stored by the connector.
+
+## Tools
+
+| Tool | What it does | Access |
+|---|---|---|
+| `list_drives` | Lists your drives and libraries | Read |
+| `list_folder` | Lists a folder, newest first | Read |
+| `search` | Searches with your provider's own index | Read |
+| `get_file` | Reads one file as text | Read |
+| `changes` | Waits for a change, for up to a minute | Read |
+| `account` | Says which account is connected | Read |
+| `save_file` | Saves a note in the `Privasys` folder | Write |

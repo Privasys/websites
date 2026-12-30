@@ -1,0 +1,46 @@
+---
+title: Meetings
+description: Let an agent read the transcripts Zoom and Microsoft Teams produced for your meetings, and keep them in your Privasys Drive.
+---
+
+The Meetings connector reads the transcripts that Zoom or Microsoft Teams already produced for meetings you took part in. It never joins a meeting and never records one.
+
+Approval, credentials and withdrawing access work [the same way for every connector](/solutions/ai/connectors).
+
+## What you can ask
+
+- "What did we decide in yesterday's project meeting?"
+- "List the actions I took on this week."
+- "Keep the transcript of the supplier call in my Drive."
+- "When a new transcript arrives, send me a summary here."
+
+## Supported accounts
+
+| Account | What you need |
+|---|---|
+| Zoom | Cloud recording with audio transcription turned on |
+| Microsoft Teams | A work account, and transcription turned on for the meeting |
+
+A meeting without a transcript at the provider cannot be read.
+
+## Where transcripts are kept
+
+Zoom and Teams delete transcripts after a time that depends on your account. If you ask the agent to keep one, the connector saves it in your own [Privasys Drive](/solutions/drive/overview), in **Meeting transcripts**: a readable document, with the original captions file beside it. You approve that folder separately, on the same screen, and can withdraw it in Drive.
+
+To let your assistant search the saved transcripts, turn on search for that folder in Drive.
+
+## Tools
+
+| Tool | What it does |
+|---|---|
+| `list_meetings` | Lists past meetings in a period of up to 62 days |
+| `get_transcript` | Reads one transcript, with the speakers' names |
+| `save_transcript` | Saves one transcript in your Drive |
+| `changes` | Waits for a new transcript, for up to a minute |
+| `account` | Says which account is connected |
+
+## If something goes wrong
+
+**Zoom asks you to sign in again.** Zoom replaces its token regularly. After a restart of the connector, one new sign-in may be needed.
+
+**A Teams meeting has no transcript.** Meetings organised by another company may not be available to your account.

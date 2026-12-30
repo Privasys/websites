@@ -1,0 +1,72 @@
+---
+title: Overview
+description: How an agent in the Privasys Harness reaches the accounts you already have, such as mail, calendars, files and meetings, without keeping your credential.
+---
+
+import { Cards, Card } from 'fumadocs-ui/components/card';
+
+An agent is useful when it can reach your accounts. Connectors are the part of the Privasys platform that gives the [Privasys Harness](/solutions/ai/chat-and-agents) that reach. Each connector is a separate confidential app for one kind of account, and the agent uses it as a set of tools.
+
+You approve each account on your phone, in the Privasys Wallet. The connector holds what opens the account in memory only, and you can withdraw access at any time.
+
+## Available connectors
+
+| Connector | Accounts it reaches | What an agent can do |
+|---|---|---|
+| [Mail](/solutions/ai/connectors/mail) | Gmail, Google Workspace, Outlook.com, Microsoft 365, Exchange Server, any IMAP mailbox | Read, search, label, draft replies |
+| [Calendar](/solutions/ai/connectors/calendar) | Google, Microsoft 365, Exchange Server, any CalDAV calendar | Read events, find free time, propose events |
+| [Files](/solutions/ai/connectors/files) | Google Drive, OneDrive, SharePoint | Find and read documents, save notes in one folder |
+| [Meetings](/solutions/ai/connectors/meetings) | Zoom, Microsoft Teams | Read transcripts, keep them in your Drive |
+
+More connectors will follow. They all share the same foundations, so what this page says about approval, credentials and access applies to every one of them. You can also [write your own](/solutions/ai/connectors/writing-a-connector).
+
+## Where connectors fit
+
+```mermaid
+flowchart LR
+    Y[You] --> H[Privasys Harness<br/>the agent]
+    H --> M[Model]
+    H --> D[Privasys Drive<br/>its memory]
+    H --> C[Connectors<br/>its reach]
+    C --> P[Your providers<br/>Google, Microsoft, Zoom, ...]
+    W[Privasys Wallet<br/>your approvals] --> C
+```
+
+The harness, the model, your Drive and each connector run in separate attested environments. The harness and a connector check each other's identity and code before any data moves, over [mutual RA-TLS](/solutions/enclave-os/attestation/mutual-ra-tls). The tools themselves are ordinary [attested MCP](/technology/confidential-ai/attested-mcp) tools.
+
+## Connect an account
+
+You need the Privasys Wallet on your phone and an account at a supported provider.
+
+1. **Ask for something that needs the account**, for example "What did I miss in my mail today?". The agent asks for access and your phone receives the request.
+2. **Check the request.** The wallet verifies the connector and the app that is asking, then shows who wants access, to what, and until when.
+3. **Enter your address.** The connector works out who hosts the account. Google and Microsoft are recognised on your own domain too.
+4. **Sign in.** For Google, Microsoft and Zoom, you sign in with the provider in your browser. For other mail and calendar providers, you enter an app password on the same screen.
+5. **Approve.** When you connect an account, the connector opens it once before access is given.
+
+## Where your credential lives
+
+- **On your phone.** The wallet keeps what you entered. After a sign-in, it keeps the token needed to reconnect.
+- **In the connector's memory**, while access is in use.
+
+It is not written to a disk or a log. The agent, the model and the harness never receive it.
+
+If a connector restarts, it has forgotten everything. The next time the agent needs the account, your phone asks you again and the wallet sends what it kept. This normally takes one tap.
+
+## Withdraw access
+
+Open **Access** in your wallet and remove the approval. The connector refuses the next call, and forgets the credential when no other app uses that account.
+
+You can also remove access at the provider: [Google](https://myaccount.google.com/permissions), [Microsoft](https://myapps.microsoft.com), or your installed apps in the Zoom App Marketplace. Anything the agent left in your account, such as a draft or a note, stays there for you to keep or delete.
+
+## Agents that wait for something to happen
+
+Every connector can tell an agent what has changed since it last looked. An agent can wait for a new message, a moved meeting or a new transcript, instead of checking again and again.
+
+## Next
+
+<Cards>
+  <Card title="Mail" href="/solutions/ai/connectors/mail" description="What an agent can do with your mailbox, and how to connect one." />
+  <Card title="Security" href="/solutions/ai/connectors/security" description="What connectors protect against, and what they do not." />
+  <Card title="Write a connector" href="/solutions/ai/connectors/writing-a-connector" description="The shared SDK, and the four parts you write yourself." />
+</Cards>

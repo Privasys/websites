@@ -1,0 +1,13 @@
+{
+    "title": "Connectors",
+    "defaultOpen": false,
+    "pages": [
+        "index",
+        "mail",
+        "calendar",
+        "files",
+        "meetings",
+        "security",
+        "writing-a-connector"
+    ]
+}

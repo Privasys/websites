@@ -1,0 +1,94 @@
+---
+title: Mail
+description: Let an agent read, search and label your mail and draft replies. Works with Google, Microsoft, Exchange Server and any IMAP mailbox.
+---
+
+The Mail connector lets an agent work with your mailbox. It reads and searches mail, labels messages and leaves replies in your Drafts folder. It does not send mail: you read each draft and send it yourself.
+
+Approval, credentials and withdrawing access work [the same way for every connector](/solutions/ai/connectors).
+
+## What you can ask
+
+- **Catch up.** "What came in since yesterday that needs an answer from me?"
+- **Follow a conversation.** "Summarise the thread about the renewal and list what is still open."
+- **Find something old.** "What did we agree with the landlord about the deposit?"
+- **Read an attachment.** "What is the total on the invoice from last week?"
+- **Draft a reply.** "Draft an answer to this, in my usual style."
+- **Triage.** "Label everything from today that can wait."
+
+## Supported mailboxes
+
+| Mailbox | How you connect | Read and search | Label and draft |
+|---|---|---|---|
+| Gmail and Google Workspace | Google sign-in | Yes | Yes |
+| Outlook.com and Microsoft 365 | Microsoft sign-in | Yes | Yes |
+| iCloud, Fastmail, Yahoo and other IMAP providers | App password | Yes | Yes |
+| Exchange Server 2013 or later, on your own premises | Company sign-in | Yes | No, read-only |
+
+An app password is a separate password that your provider creates for one app. Never enter your normal password for these providers.
+
+## What an agent receives
+
+- **The message, tidied up.** Quoted history and signatures are removed, so the agent reads what the sender wrote.
+- **Attachments as text.** Word, Excel, PowerPoint, PDF, HTML, CSV and plain text, up to 20 MB each. The agent never receives the file itself. Pictures, scans and archives cannot be read.
+- **Login codes removed.** The connector looks for one-time codes, password-reset links and sign-in links in the text of a message, and removes the ones it recognises.
+
+Mail is read when it is needed and is not stored. Searches use your provider's own index.
+
+## What an agent can change
+
+| Action | Limit |
+|---|---|
+| Create a draft | Only as a reply, in your Drafts folder |
+| Delete a draft | Any draft in your Drafts folder, including one you wrote |
+| Label a message | Only labels that start with `Privasys/` |
+| Mark as read or unread | Reading a message does not change it |
+
+It cannot send mail, move it, or delete anything other than a draft. There is no tool for these actions, so an instruction hidden in an email cannot trigger them.
+
+Reading and making changes are separate permissions. The request on your phone says which ones the app wants, and you approve or refuse it as a whole.
+
+## Exchange Server
+
+You don't need to change anything on a server that meets these requirements:
+
+- It is reachable from the internet on port 443, with a certificate that browsers accept.
+- Exchange Web Services (EWS) is on, and you are allowed to use it.
+- It accepts NTLM sign-in, which is the Exchange default. If it accepts only Basic sign-in, the wallet asks you before your password is sent that way.
+
+Kerberos and AD FS sign-in are not supported.
+
+The connector looks for the server from your address and shows you what it found before it asks for a password. If it finds nothing, you can enter the address, for example `https://mail.example.com/EWS/Exchange.asmx`.
+
+## Tools
+
+| Tool | What it does | Access |
+|---|---|---|
+| `list_messages` | Lists recent messages, without their text | Read |
+| `get_message` | Reads one message | Read |
+| `get_attachment` | Reads one attachment as text | Read |
+| `get_thread` | Reads the conversation a message belongs to | Read |
+| `search` | Searches the mailbox | Read |
+| `list_sent` | Reads your sent mail, to learn how you write | Read |
+| `changes` | Waits for new mail, for up to a minute | Read |
+| `account` | Says which mailboxes are connected | Read |
+| `create_draft`, `delete_draft` | Creates a reply draft, or removes one | Write |
+| `set_labels`, `mark_read` | Labels a message, or changes its read mark | Write |
+
+## If something goes wrong
+
+**The mail server could not be found.** Enter it as `host:port`, for example `imap.example.com:993`. Your provider's help pages list it under IMAP.
+
+**The server cannot be used.** Check that it can be reached from the internet.
+
+**The password is refused.** Check that you entered an app password and not your normal one. If you changed it at the provider, choose **Enter different details**.
+
+**You signed in, but the mailbox does not open.** IMAP may be turned off. On Microsoft 365, ask your administrator to turn it on for your mailbox.
+
+**The agent says it needs access again.** The connector has restarted. Approve the request on your phone.
+
+## Common questions
+
+**Can I connect more than one mailbox?** Yes. You approve each one separately.
+
+**Can the agent send mail for me?** Not today. When sending arrives, it will be a permission of its own that you grant on your phone.

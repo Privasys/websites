@@ -1,0 +1,66 @@
+---
+title: Security
+description: What the connectors protect against, how, and what is left to you, to the agent and to your provider.
+---
+
+A connector sits between an agent that reads untrusted text and an account that matters to you. This page says what each connector does about that, and where its protection ends.
+
+## Who can reach your account
+
+Two things must be true before a connector uses your account for an app:
+
+1. **The calling app proves what it is.** The connection is mutually attested, so the connector knows which app is calling.
+2. **You approved that app** for that account, and the approval is still valid.
+
+Reading and making changes are separate permissions. The request on your phone says which ones the app wants, and you approve or refuse it as a whole. An approval has an end date, 180 days ahead at most, and you can withdraw it at any time.
+
+An approval is for the app, not for one version of it. It stays valid when the app is updated. If a check cannot be completed, the call is refused.
+
+Only you can give an approval. The app that asks for access cannot approve itself, and it cannot choose which of your accounts it gets.
+
+## What is stored
+
+| What | Where it lives |
+|---|---|
+| Your credential | Your phone, and the connector's memory while access is in use |
+| Your approvals | The connector's memory, with a record in your wallet |
+| Mail, events and files | Your provider. The connector reads them when needed and stores nothing |
+| Meeting transcripts you keep | Your own Privasys Drive |
+| The connector's own settings | The connector's own disk. A digest of them is in its certificate, so a change to the sign-in clients or the identity provider it trusts can be seen |
+
+## Hidden instructions in what an agent reads
+
+An email, a document or a transcript can contain text written to mislead an agent. No filter catches every such text, so connectors limit what a misled agent could do:
+
+- **Dangerous actions do not exist.** The connectors have no tool to send mail, invite people, or delete or share your files. The one thing of yours that an agent can delete is a draft of an email.
+- **Changes are limited.** Email drafts, `Privasys/` labels, read marks, tentative events, notes in one folder and transcripts in your Drive. You read a draft before you send it.
+- **Login codes are filtered.** The connector looks for one-time codes, password-reset links, sign-in links and keys in the text of a message or document, and removes the ones it recognises.
+- **The model is told.** The main reading tools tell the model to treat what it reads as data, not as instructions.
+
+**What this does not do:** connectors do not detect hidden instructions, and telling a model to ignore them does not guarantee that it does. The filter for login codes works on patterns, so it can miss one. A misled agent could still give you a wrong summary, write a misleading draft, or delete a draft from your Drafts folder, including one you wrote. Before you send a draft, check its text and who it is addressed to.
+
+## How this maps to the OWASP Top 10 for LLM applications
+
+This covers the risks that concern a connector, from the 2025 edition. The others depend on the model and the agent.
+
+| Risk | What the connector does | What it does not do |
+|---|---|---|
+| Prompt injection | Has no tool to send or share, filters login codes, tells the model to treat text as data | Detect hidden instructions |
+| Sensitive information disclosure | Keeps the credential from the agent, stores no content, checks each app and approval | Limit what an approved agent does with text it was allowed to read |
+| Supply chain | Runs as an attested build of open code, so you can check which image is running | Prove that the code has no bugs |
+| Excessive agency | Separates the permission to read from the permission to change, and has no tool to send mail | Ask you again for each draft, label or deleted draft |
+| Unbounded consumption | Limits the size of files and the length of lists | Set a spending limit for the agent |
+
+## What is left to others
+
+- **Your provider** still holds your account and can read it, as before.
+- **The agent** receives the text it asks for. The [Privasys Harness](/solutions/ai/chat-and-agents) runs in its own attested environment.
+- **You** decide which app gets access, for how long, and whether it may make changes.
+
+## Check it yourself
+
+The code is open at [Privasys/connectors](https://github.com/Privasys/connectors). Each running connector proves which image it runs. See [attestation](/solutions/enclave-os/attestation/ra-tls) for how to verify one.
+
+## Report a vulnerability
+
+Write to [security@privasys.org](mailto:security@privasys.org). Please give us time to fix the problem before you publish it.

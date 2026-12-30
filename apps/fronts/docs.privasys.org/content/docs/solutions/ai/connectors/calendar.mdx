@@ -1,0 +1,54 @@
+---
+title: Calendar
+description: Let an agent read your calendars, find free time and propose events for you to confirm.
+---
+
+The Calendar connector lets an agent see what is planned, work out when you are free, and leave a proposed event on your calendar. It does not invite anyone: you confirm the event and send the invitations yourself.
+
+Approval, credentials and withdrawing access work [the same way for every connector](/solutions/ai/connectors).
+
+## What you can ask
+
+- "What does my week look like?"
+- "When am I free for an hour on Thursday or Friday?"
+- "Put a proposal in my calendar for a call with Ana next Tuesday."
+- "Tell me if anything moves tomorrow."
+
+## Supported calendars
+
+| Calendar | How you connect | Read | Propose events |
+|---|---|---|---|
+| Google | Google sign-in | Yes | Yes |
+| Outlook.com and Microsoft 365 | Microsoft sign-in | Yes | Yes |
+| iCloud, Fastmail, Nextcloud and other CalDAV servers | App password | Yes | Yes |
+| Exchange Server 2013 or later, on your own premises | Company sign-in | Yes | No, read-only |
+
+For Exchange Server, the [requirements are the same as for mail](/solutions/ai/connectors/mail#exchange-server).
+
+## What an agent can change
+
+- **It can add a tentative event**, marked as the assistant's. The people it is for are named in the description and are not invited.
+- **It can change or delete only events it created.**
+- It cannot invite people, or accept or decline an invitation.
+
+Reading and making changes are separate permissions. The request on your phone says which ones the app wants, and you approve or refuse it as a whole. Events are read when they are needed and are not stored.
+
+## Tools
+
+| Tool | What it does | Access |
+|---|---|---|
+| `list_calendars` | Lists your calendars | Read |
+| `list_events` | Lists events in a period of up to 62 days | Read |
+| `get_event` | Reads one event | Read |
+| `search` | Looks for text in the events of a period | Read |
+| `free_busy` | Says when you are busy | Read |
+| `changes` | Waits for a change, for up to a minute | Read |
+| `account` | Says which account is connected | Read |
+| `propose_event` | Adds a tentative event | Write |
+| `update_event`, `delete_event` | Changes or removes an event the assistant created | Write |
+
+## If something goes wrong
+
+**Some calendars are missing.** Your provider may list a calendar that it cannot open, for example one that is no longer shared with you. The agent still answers from the others and names the ones it could not read.
+
+**The calendar server could not be found.** Enter it as an address that starts with `https://`, for example `https://calendar.example.com/dav/`.

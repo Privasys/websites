@@ -1,0 +1,74 @@
+---
+title: Write a connector
+description: The shared SDK every connector uses, and the four parts you write to add a new kind of account.
+---
+
+A connector is an ordinary confidential app built on a shared SDK. The SDK holds everything that is dangerous to get wrong: approvals, credentials, sign-in and access checks. You write only what is specific to your kind of account.
+
+The code is in [Privasys/connectors](https://github.com/Privasys/connectors).
+
+## What you write
+
+- **A driver** that talks to the provider. Give it only the actions you want an agent to have. An action that is not in the driver cannot be reached by any tool.
+- **A setup form** that the wallet shows: the address first, then a sign-in or the fields the provider needs.
+- **A test** that opens the account before an approval is given.
+- **A tool list**, `privasys.json`. It is carried in the image as a measured label, so the tools an agent sees come from the build that runs.
+
+A provider is a driver inside a connector, not a connector of its own. The Mail connector reaches Google, Microsoft, Exchange Server and IMAP, and the agent does not need to know which.
+
+## What the SDK does
+
+| Package | What it covers |
+|---|---|
+| `connector` | The service, its routes and its refusals |
+| `holder` | Who the person giving an approval is |
+| `caller` | Which app is calling, and for which approval |
+| `grant` | The approval itself |
+| `credential` | The credential, in memory only |
+| `configure` | Settings that are fixed once, and their digest in the certificate |
+| `oauth`, `provider` | Sign-in through the wallet, and who hosts an address |
+| `mcp`, `feed` | The tool list, and waiting for changes |
+| `redact` | Removing login codes and keys from text |
+| `extract`, `vtt` | Text from documents and captions |
+| `ews` | A read-only client for Exchange Server |
+| `drive`, `broker` | Writing into a folder in the person's own Drive |
+| `web` | Small helpers for requests and answers |
+
+## What a sign-in looks like
+
+```mermaid
+sequenceDiagram
+    participant A as Agent
+    participant W as Wallet
+    participant C as Connector
+    participant P as Provider
+    A->>W: ask for access to a kind of account
+    W->>C: verify the connector, send the address
+    C-->>W: sign in with this provider
+    W->>C: open the sign-in in the browser
+    C->>P: sign-in with the connector's own client
+    P-->>C: tokens
+    C-->>W: one-time code
+    W->>C: approve, with the address and the code
+    C->>C: check the account, open it once, record the approval
+    C-->>W: done, and what the phone should keep
+```
+
+A browser can reach a connector on two paths only, `/v1/oauth/start` and `/v1/oauth/callback`. Both are declared in a measured image label. Every other path needs an attested or sealed connection.
+
+## How a call is authorised
+
+The runtime verifies the calling app from its certificate. The app names the approval it was given in the `X-Privasys-Grant` header, and the connector takes the person from that approval. It refuses an approval that belongs to another app.
+
+An older header, `X-Privasys-On-Behalf-Of`, lets an attested app name the person instead. The connector still needs a valid approval from that person for that app. Use `X-Privasys-Grant` in new code.
+
+## Licences
+
+| Path | Licence |
+|---|---|
+| `sdk/` | Apache-2.0. You can use it in any connector, including a proprietary one. |
+| The connectors | AGPL-3.0 |
+
+## Deploy it
+
+A connector deploys like any other [confidential app](/solutions/platform/overview). Each kind of account is served by one connector per platform. To add a new kind, open an issue on the repository first.
