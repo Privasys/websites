@@ -37,8 +37,8 @@ export interface AppCallOptions {
     params?: unknown;
     manifest?: AppManifest | null;
     /**
-     * The caller's platform access token. Sent as the INNER Authorization
-     * header (and X-App-Auth, which apps written against the old proxy read),
+     * The caller's access token, sent in Authorization and in no other
+     * header (a wasm app's runtime reads it from the body, as `app_auth`),
      * so the enclave's configure gate can check the caller's own
      * `privasys-platform:app:<id>:owner|admin` role. The relay's
      * X-Privasys-Sub asserts a subject but carries no roles, so the inner
@@ -49,8 +49,7 @@ export interface AppCallOptions {
      * Allow a platform token as the bearer. `true` only for the platform's own
      * first-party apps, named by the caller from a fixed list it holds.
      * 'configure' for a configure call (isConfigureCall), whose token the
-     * runtime checks and removes before the request reaches the app: it goes
-     * in Authorization alone, the one header the configure gate reads. Every
+     * runtime checks and removes before the request reaches the app. Every
      * other call is refused one.
      */
     allowPlatformToken?: boolean | 'configure';
@@ -137,7 +136,6 @@ export async function callApp(opts: AppCallOptions): Promise<unknown> {
     if (bearer) {
         if (!allowPlatformToken) refusePlatformToken(bearer);
         headers['Authorization'] = `Bearer ${bearer}`;
-        if (allowPlatformToken !== 'configure') headers['X-App-Auth'] = bearer;
     }
     if (billingApproved) headers['X-Billing-Approved'] = billingApproved;
 
