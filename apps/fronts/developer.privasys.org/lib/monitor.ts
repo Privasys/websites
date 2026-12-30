@@ -59,7 +59,7 @@ async function monitorCall<T>(token: string, method: string, path: string, body?
     let res;
     try {
         res = await channel.request(method, path, body, {
-            headers: { 'Authorization': `Bearer ${token}` }
+            headers: { Authorization: `Bearer ${token}` }
         });
     } catch (e) {
         // The next call asks app() again, which re-establishes a dead channel.
