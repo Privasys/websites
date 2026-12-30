@@ -11,8 +11,9 @@ The Privasys IdP runs at `https://privasys.id`. It is a standard OpenID Connect 
 | --- | --- |
 | `https://privasys.id/.well-known/openid-configuration` | Discovery document |
 | `https://privasys.id/jwks` | JWKS, ES256 signing keys |
-| `https://privasys.id/oidc/authorize` | Authorization endpoint |
-| `https://privasys.id/oidc/token` | Token endpoint (authorization-code, refresh-token, JWT-bearer for service accounts) |
+| `https://privasys.id/authorize` | Authorization endpoint |
+| `https://privasys.id/token` | Token endpoint (authorization-code, refresh-token, JWT-bearer for service accounts) |
+| `https://privasys.id/session/revoke-token` | [Ends a refresh token](#ending-a-refresh-token) |
 
 Transport: privasys.id, the control plane API and the attestation server accept TLS 1.3 only, from 8 December 2026. A client limited to TLS 1.2 fails with a protocol-version error before any HTTP response.
 
@@ -124,6 +125,15 @@ For server-to-server calls (e.g. the management service requesting from the IdP)
 ## Refresh tokens
 
 Standard OIDC `refresh_token` grant. The IdP issues opaque refresh tokens with the same TTL discipline as the original session and rotates them on each use. Refresh **does not** re-include transient profile attributes — they live only on the device, in the wallet.
+
+### Ending a refresh token
+
+`POST https://privasys.id/session/revoke-token` ends one refresh token ([RFC 7009](https://www.rfc-editor.org/rfc/rfc7009)). It is the `revocation_endpoint` of the discovery document. Send `token` and `client_id` in a form body, and authenticate the client as for a refresh. The [Auth SDK](/solutions/privasys-id/auth-sdk#signout) does this when the person signs out.
+
+- Once the client is authenticated, the answer is `200` with no body, whether the token was live, unknown or another client's. Another client's token is left alone.
+- A missing token or an unknown client gets `400`, and wrong client credentials get `401`. On `503` the token may still be live: try again.
+- Only refresh tokens can be revoked. An access token gets the same `200` and nothing changes: it expires by itself, at most 15 minutes after it was issued.
+- The person's other browsers stay signed in, and their app approvals stay.
 
 ## BYO IdP
 

@@ -155,6 +155,21 @@ The channel to the enclave app at `host`, a host name with no scheme or path. Th
 | `onApproval(reason)` | For a page that draws its own screens: the wallet is notified at once, and this is called while it waits. `reason` is `null` the first time, or what changed: `workload-changed` (the app was updated), `enc-changed` (the platform was upgraded), `voucher-expired` (the approval expired). Without it, and with `screens: 'sdk'`, the SDK's screens do this for you. |
 | `transport: 'direct'` | Use the direct channel whatever the sign-in method, for an app that takes only direct calls on its own domain. Needs `audience`. A channel that is already sealed is never turned into a direct one: `app()` rejects with a `ConnectError` `failed` ("is sealed, and this sign-in can only reach it directly"), and the channel stays as it is. |
 | `silent: true` | Never ask the wallet. Without an approval for the host, `app()` rejects with an `ApprovalRequiredError` whose `reason` is `null` the first time, or what changed. For channels a page sets up in the background, before the person has asked for anything. |
+| `requireSealedHeaders: true` | Reach the app only over a sealed session that covers each request's method, path, query and headers as well as its body (wire version 2). Otherwise `app()` rejects with a `SealedHeadersError`, before any request is sent. See [requiring sealed headers](#requiring-sealed-headers). |
+
+#### Requiring sealed headers
+
+```ts
+const channel = await auth.app('my-app.apps.privasys.org', { requireSealedHeaders: true });
+```
+
+A sealed channel always seals the body. The method, path, query and headers are sealed only on wire version 2, which the enclave's runtime must offer. Set this option when they carry something private, such as file names in a path. It needs SDK 1.12.0 or later.
+
+- **It holds for the host for as long as the `AuthFrame` lives**, in later `app()` and `reconnect()` calls too, and nothing turns it off. An open session on version 1 is not reused.
+- **Set it only for a host whose runtime always offers version 2.** Container apps on the Privasys platform do. WebAssembly apps use version 1 for now, so `app()` would always reject for them.
+- **It needs a wallet sign-in.** A direct channel seals nothing at this layer, so it is refused.
+- **If an open channel comes back without version 2**, the request under way rejects, it is not sent again, and the channel moves to `signed-out` with `needs: 'none'`. Asking the person to approve or sign in would not help, so the SDK's screens do not offer it.
+- **It does not guarantee that the app can be reached.** Something on the network path can still block the app, or make it look as if a new approval is needed. It cannot make the channel use version 1.
 
 ### `token(audience?)`
 
@@ -178,6 +193,10 @@ Renews the session now, for a page that knows what the person may do has changed
 ### `signOut()`
 
 Ends this client's session on this site, in every tab. Other sites and other clients are unaffected. Every channel moves to `signed-out`.
+
+The page is signed out at once. The frame then asks `privasys.id` to end this browser's refresh token, without making the page wait, so the sign-in cannot be renewed, even from a copy of the token. If `privasys.id` cannot be reached at that moment, the token runs out by itself within 30 days. Signing in again also ends the refresh token it replaces.
+
+An access token already issued stays valid until it expires, at most 15 minutes later. The person's other browsers stay signed in.
 
 ### `linkIdentity(nonce)`
 
@@ -292,7 +311,7 @@ interface AppChannel {
   readonly fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
   webSocket(url: string | URL, opts?: { messages?: 'text' | 'binary'; openTimeout?: number }): WebSocket;
   readonly state: 'ok' | 'reconnecting' | 'signed-out';
-  readonly ended: { needs: 'approval' | 'sign-in'; reason: string } | null;
+  readonly ended: { needs: 'approval' | 'sign-in' | 'none'; reason: string } | null;
   onState(cb: (state: 'ok' | 'reconnecting' | 'signed-out', ended: AppChannel['ended']) => void): () => void;
 }
 ```
@@ -314,7 +333,7 @@ interface AppChannel {
 | --- | --- | --- |
 | `ok` | Requests flow. | Nothing. |
 | `reconnecting` | The enclave forgot the sealed session (idle timeout, restart) and the frame is opening it again from the app approval. | Nothing, or show "reconnecting". |
-| `signed-out` | The channel cannot continue. `ended` says why: `needs: 'approval'` (the person is still signed in; `reason` is `workload-changed` when your app was updated, `enc-changed` when the platform under it was, `voucher-expired`, …) or `needs: 'sign-in'` (the session ended; `reason` is `signed-out`, or `signed-in-again` when another sign-in replaced it). A call on it throws. | From a click, `reconnect(host)` or `reconnectPrompt(host)`. The same channel object comes back working. |
+| `signed-out` | The channel cannot continue. `ended` says why: `needs: 'approval'` (the person is still signed in; `reason` is `workload-changed` when your app was updated, `enc-changed` when the platform under it was, `voucher-expired`, …) or `needs: 'sign-in'` (the session ended; `reason` is `signed-out`, or `signed-in-again` when another sign-in replaced it), or `needs: 'none'` (nothing the person does brings it back; `reason` is `headers-not-sealed`, only for a host with [`requireSealedHeaders`](#requiring-sealed-headers)). A call on it throws. | From a click, `reconnect(host)` or `reconnectPrompt(host)`. The same channel object comes back working. For `needs: 'none'`, say that the app cannot be reached securely, and do not retry in a loop. |
 
 Never build a new `AuthFrame` to recover a channel.
 
@@ -330,6 +349,7 @@ Never build a new `AuthFrame` to recover a channel.
 | `app()` | `AuthFrame: app() needs an audience …` | A direct channel was needed and no `audience` was given. |
 | `app()` | `ConnectError` `failed`, "is sealed, and this sign-in can only reach it directly" | The channel to this host is sealed, and the session (or `transport: 'direct'`) would reach it directly. The channel is never downgraded in place: sign in with the wallet. |
 | `app()` with `silent: true` | `ApprovalRequiredError` (`reason`: `null` or what changed; its message is `approval-required[:<reason>]`) | The wallet would have to approve the host. Call `app()` again without `silent`, or `reconnect()`, from a person's action. |
+| `app()`, `reconnect()`, a channel's methods | `SealedHeadersError` (`host`, `reason`) | The page set `requireSealedHeaders`, and the request would not be fully sealed. `reason` is `not-offered` (the host did not offer wire version 2), `frame` (the sign-in frame is too old, or did not confirm it) or `direct` (this sign-in would reach the app directly: ask for a wallet sign-in). |
 | `request()`, `stream()`, `fetch()` | `RequestTimeoutError` (`timeout` in ms) | The app did not answer in time. The request may still have run: do not repeat a write without checking. |
 | `reconnect()`, `reconnectPrompt()` | `ConnectError` `failed`, "was sealed …" | The new sign-in could only reach the app directly. The channel stays stopped; sign in with the wallet. |
 | `connect()`, `app()` | `SdkVersionError` (`side`: `'client'` or `'frame'`) | This page's copy of the SDK and the sign-in frame no longer fit; `message` says which to update. Nothing works until it is. |

@@ -43,6 +43,8 @@ A session belongs to one person, one client and one site. It lives in the frame'
 
 The session's token is short-lived. The frame renews it in the background with a refresh token, coordinated so that only one tab renews at a time and each refresh token is spent once. Your page is told of every change (sign-in, renewal, sign-out, expiry), whichever tab caused it.
 
+A sign-out ends the refresh token at `privasys.id` too, so the sign-in cannot be renewed. If `privasys.id` cannot be reached at that moment, the refresh token runs out by itself within 30 days. An access token already issued works until it expires, at most 15 minutes later. The person's other browsers stay signed in.
+
 ## App access
 
 Once the person is signed in, the page reaches each enclave app under that one session. How depends on how they signed in:
