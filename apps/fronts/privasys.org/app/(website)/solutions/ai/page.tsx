@@ -208,9 +208,9 @@ export default function AISolution() {
                         <h3 className='text-xl lg:text-3xl'>One account, one purpose, one Revoke</h3>
                         <p>
                             <Balancer>
-                                The access you approve names one account, one purpose and an expiry, and it is
-                                bound to the exact build of the connector that asked. Your wallet lists what
-                                holds access, and Revoke takes effect immediately.
+                                The access you approve is for one app. It says what the app may do and when it
+                                ends, and it stays valid when the app is updated. Your wallet lists what holds
+                                access, and Revoke takes effect immediately.
                             </Balancer>
                         </p>
                     </div>
@@ -236,55 +236,16 @@ export default function AISolution() {
                     </div>
                 </div>
 
-                <h3 className='text-xl lg:text-3xl mt-20'>Four to start with</h3>
-                <div className='mt-10 grid grid-cols-1 lg:grid-cols-2 gap-10 lg:gap-x-32'>
-                    <p>
-                        <Balancer>
-                            <strong>Mail.</strong> Any IMAP mailbox, with a Google or Microsoft sign-in where the
-                            provider offers one. Read, search years of correspondence, label, and draft replies
-                            in your own voice.
-                        </Balancer>
-                    </p>
-                    <p>
-                        <Balancer>
-                            <strong>Calendar.</strong> Google, Microsoft 365 and any CalDAV calendar. Read what is
-                            planned and when you are free, and propose meetings for you to confirm.
-                        </Balancer>
-                    </p>
-                    <p>
-                        <Balancer>
-                            <strong>Files.</strong> Google Drive, OneDrive and the SharePoint libraries you follow.
-                            Find a document and read it as text, whatever its format.
-                        </Balancer>
-                    </p>
-                    <p>
-                        <Balancer>
-                            <strong>Meetings.</strong> The transcripts Zoom and Microsoft Teams produce for your
-                            meetings, kept in your own Drive rather than left with the recording service.
-                        </Balancer>
-                    </p>
-                </div>
-                <p className='mt-10 w-full lg:w-3/4'>
+                <p className='mt-20 w-full lg:w-3/4'>
                     <Balancer>
-                        Sending mail and invitations is on the way. Until then, what an agent leaves behind
-                        is a draft or a proposal, for you to send or confirm.
-                    </Balancer>
-                </p>
-
-                <h3 className='text-xl lg:text-3xl mt-20'>Write your own</h3>
-                <p className='mt-6 w-full lg:w-3/4'>
-                    <Balancer>
-                        A connector is a driver, a schema, a probe and a list of tools. Everything that makes
-                        it trustworthy, the capability routes, the sign-in the wallet drives, the change feed
-                        an agent waits on, the redaction and the attestation, is a shared shell you copy in,
-                        permissively licensed so that anyone can write the next one. Publish it, and it is
-                        approved from a wallet like any other application.
+                        Mail, calendar, files and meetings are available, and more will follow. Agents
+                        leave drafts and proposals for you to send or confirm.
                     </Balancer>
                 </p>
                 <div className='mt-10 flex flex-wrap gap-4'>
-                    <a href='https://github.com/Privasys/connectors' target='_blank' rel='noopener noreferrer'
+                    <a href='/solutions/ai/connectors/'
                         className='px-6 py-2.5 font-bold border rounded-full text-black dark:text-white hover:bg-black hover:text-white dark:border-white dark:hover:bg-white dark:hover:text-black transition-colors'>
-                        The connectors repository
+                        Explore the connectors
                     </a>
                     <a href='https://docs.privasys.org/solutions/ai/connectors/' target='_blank' rel='noopener noreferrer'
                         className='px-6 py-2.5 font-bold border rounded-full text-black dark:text-white hover:bg-black hover:text-white dark:border-white dark:hover:bg-white dark:hover:text-black transition-colors'>

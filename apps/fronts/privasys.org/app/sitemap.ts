@@ -11,6 +11,7 @@ export default function sitemap(): MetadataRoute.Sitemap {
         { url: `${BASE}/solutions/enclave-os/`, changeFrequency: 'monthly', priority: 0.9 },
         { url: `${BASE}/solutions/enclave-vaults/`, changeFrequency: 'monthly', priority: 0.9 },
         { url: `${BASE}/solutions/ai/`, changeFrequency: 'monthly', priority: 0.9 },
+        { url: `${BASE}/solutions/ai/connectors/`, changeFrequency: 'monthly', priority: 0.8 },
         { url: `${BASE}/solutions/platform/`, changeFrequency: 'monthly', priority: 0.9 },
         { url: `${BASE}/solutions/wallet/`, changeFrequency: 'monthly', priority: 0.9 },
         { url: `${BASE}/solutions/drive/`, changeFrequency: 'monthly', priority: 0.9 },
