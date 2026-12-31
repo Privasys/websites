@@ -411,7 +411,8 @@ function RestoreDialog({ app, token, snapshots, initial, deployments, enclaves, 
                     : code === 'snapshot_not_found' ? 'That restore point no longer exists.'
                         : code === 'restore_point_incomplete' ? 'That restore point is incomplete: its backup did not read every file. Choose another one. Last-resort access still opens the files it did read. Nothing was changed.'
                             : code === 'restore_point_unchecked' ? `It could not be checked whether the restore point of ${when((snapshotId === 'latest' ? latest : sorted.find(s => s.id === snapshotId))?.start_time)} is complete. Nothing was changed. If the app can run, start it and take a backup: that checks every restore point.`
-                                : e instanceof Error ? e.message : 'Restore failed to start');
+                                : e instanceof Error && e.message === 'surfaces_confirmation_required' ? `This version serves routes in the clear that no owner has confirmed yet. Confirm them with "privasys apps versions confirm-surfaces ${app.name}", then restore. Nothing was changed.`
+                                    : e instanceof Error ? e.message : 'Restore failed to start');
             setSubmitting(false);
         }
     }
