@@ -51,6 +51,24 @@ const btnPrimary = 'px-4 py-1.5 text-sm font-medium rounded-lg bg-black text-whi
 const btnDanger = 'px-4 py-1.5 text-sm font-medium rounded-lg bg-red-600 text-white hover:bg-red-700 disabled:opacity-40 disabled:cursor-not-allowed';
 const field = 'w-full px-3 py-2 text-sm rounded-lg border border-black/10 dark:border-white/10 bg-white dark:bg-neutral-900 focus:outline-none focus:ring-2 focus:ring-black/20 dark:focus:ring-white/20';
 
+// restorable: an incomplete point never is.
+const restorable = (s: BackupSnapshot) => s.state !== 'incomplete';
+
+// PointState marks a restore point that is not known to be complete.
+function PointState({ point }: { point: BackupSnapshot }) {
+    if (point.state === 'incomplete') {
+        return (
+            <span title="This backup did not read every file, so it cannot be restored here. Last-resort access still opens the files it did read." className="ml-2 px-1.5 py-0.5 rounded text-[11px] font-medium bg-amber-100 dark:bg-amber-900/30 text-amber-800 dark:text-amber-300">
+                Incomplete
+            </span>
+        );
+    }
+    if (point.state === 'unchecked') {
+        return <span title="The next backup that succeeds checks every restore point." className="ml-2 px-1.5 py-0.5 rounded text-[11px] font-medium bg-black/5 dark:bg-white/10 text-black/60 dark:text-white/60">Not checked</span>;
+    }
+    return null;
+}
+
 // RestorePointsTable lists restore points; onRestore is absent when there is
 // nothing to restore onto (a deleted app).
 export function RestorePointsTable({ snapshots, onRestore, disabled }: { snapshots: BackupSnapshot[]; onRestore?: (s: BackupSnapshot) => void; disabled?: boolean }) {
@@ -74,14 +92,14 @@ export function RestorePointsTable({ snapshots, onRestore, disabled }: { snapsho
                 <tbody>
                     {sorted.map(s => (
                         <tr key={s.id} className="border-b border-black/5 dark:border-white/5 last:border-0">
-                            <td className="px-4 py-3 whitespace-nowrap" title={s.id}>{when(s.start_time)}</td>
+                            <td className="px-4 py-3 whitespace-nowrap" title={s.id}>{when(s.start_time)}<PointState point={s} /></td>
                             <td className="px-4 py-3 whitespace-nowrap">{formatStored(s.size_bytes)}</td>
                             <td className="px-4 py-3 whitespace-nowrap">{s.files.toLocaleString()}</td>
                             <td className="px-4 py-3 text-black/60 dark:text-white/60">{keptAs(s.retention)}</td>
                             <td className="px-4 py-3 whitespace-nowrap text-black/60 dark:text-white/60">{s.description === 'manual' ? 'Manual' : 'Scheduled'}</td>
                             {onRestore && (
                                 <td className="px-4 py-3 text-right whitespace-nowrap">
-                                    <button onClick={() => onRestore(s)} disabled={disabled} className="px-2.5 py-1 text-xs font-medium rounded-lg border border-black/10 dark:border-white/10 hover:bg-black/5 dark:hover:bg-white/5 disabled:opacity-40">
+                                    <button onClick={() => onRestore(s)} disabled={disabled || !restorable(s)} className="px-2.5 py-1 text-xs font-medium rounded-lg border border-black/10 dark:border-white/10 hover:bg-black/5 dark:hover:bg-white/5 disabled:opacity-40">
                                         Restore…
                                     </button>
                                 </td>
@@ -229,7 +247,7 @@ export function BackupsTab({ app, token, deployments, enclaves, onRestoreStarted
                     {starting ? 'Starting…' : 'Back up now'}
                 </button>
                 <button onClick={() => setScheduling(true)} disabled={move?.state === 'running'} className={btn}>Schedule…</button>
-                <button onClick={() => setRestoring('latest')} disabled={snapshots.length === 0 || busy} className={btn}>Restore…</button>
+                <button onClick={() => setRestoring('latest')} disabled={!snapshots.some(restorable) || busy} className={btn}>Restore…</button>
                 {!running && <span className="text-xs text-black/50 dark:text-white/50">The app is stopped: back up now and schedule changes need it running.</span>}
             </div>
 
@@ -362,32 +380,48 @@ function RestoreDialog({ app, token, snapshots, initial, deployments, enclaves, 
     const [enclaveId, setEnclaveId] = useState('');
     const [hasVolume, setHasVolume] = useState<boolean | null>(null);
     const [typed, setTyped] = useState('');
+    // Set when the server could not find out whether the chosen point is
+    // complete: the owner may then take it as it is.
+    const [unchecked, setUnchecked] = useState(false);
     const [submitting, setSubmitting] = useState(false);
     const [error, setError] = useState<string | null>(null);
-    const sorted = [...snapshots].sort((a, b) => b.start_time.localeCompare(a.start_time));
+    const sorted = snapshots.filter(restorable).sort((a, b) => b.start_time.localeCompare(a.start_time));
+    // "Latest" is the newest complete point, as the server resolves it.
+    const latest = sorted.find(s => s.state !== 'unchecked') ?? sorted[0];
     const active = deployments.find(d => d.status === 'active');
 
     useEffect(() => {
         listVolumes(token).then(vs => setHasVolume(vs.some(v => v.app_id === app.id))).catch(() => setHasVolume(true));
     }, [token, app.id]);
 
-    async function restore() {
+    async function restore(acceptUnchecked = false) {
         setSubmitting(true);
         setError(null);
+        setUnchecked(false);
+        // An acceptance is for one named point.
+        const point = acceptUnchecked && snapshotId === 'latest' && latest ? latest.id : snapshotId;
         try {
-            await restoreApp(token, app.id, { snapshot_id: snapshotId, ...(enclaveId ? { enclave_id: enclaveId } : {}) });
+            await restoreApp(token, app.id, { snapshot_id: point, ...(acceptUnchecked ? { accept_unchecked: true } : {}), ...(enclaveId ? { enclave_id: enclaveId } : {}) });
             onStarted();
         } catch (e) {
             const code = apiErrorCode(e);
+            setUnchecked(code === 'restore_point_unchecked');
             setError(code === 'busy' ? 'A backup is running. Restore once it has finished, so the newest restore point is included.'
                 : code === 'moving' ? 'Your restore points are being moved. Restore once the move is done.'
                     : code === 'snapshot_not_found' ? 'That restore point no longer exists.'
-                        : e instanceof Error ? e.message : 'Restore failed to start');
+                        : code === 'restore_point_incomplete' ? 'That restore point is incomplete: its backup did not read every file. Choose another one. Last-resort access still opens the files it did read. Nothing was changed.'
+                            : code === 'restore_point_unchecked' ? `It could not be checked whether the restore point of ${when((snapshotId === 'latest' ? latest : sorted.find(s => s.id === snapshotId))?.start_time)} is complete. Nothing was changed. If the app can run, start it and take a backup: that checks every restore point.`
+                                : e instanceof Error ? e.message : 'Restore failed to start');
             setSubmitting(false);
         }
     }
 
     const willReplace = hasVolume || !!active;
+    const acceptButton = (
+        <button onClick={() => restore(true)} disabled={submitting || (willReplace && typed !== app.name)} className={btn}>
+            Restore it anyway: files may be missing
+        </button>
+    );
     return (
         <Modal onClose={() => !submitting && onClose()} wide>
             <h3 className="text-base font-semibold">Restore {app.display_name || app.name}</h3>
@@ -395,9 +429,9 @@ function RestoreDialog({ app, token, snapshots, initial, deployments, enclaves, 
                 <>
                     <label className="block space-y-1.5">
                         <span className="text-xs text-black/50 dark:text-white/50">Restore point</span>
-                        <select value={snapshotId} onChange={e => setSnapshotId(e.target.value)} className={field}>
-                            <option value="latest">Latest{sorted[0] ? ` (${when(sorted[0].start_time)})` : ''}</option>
-                            {sorted.map(s => <option key={s.id} value={s.id}>{when(s.start_time)} · {formatStored(s.size_bytes)}</option>)}
+                        <select value={snapshotId} onChange={e => { setSnapshotId(e.target.value); setUnchecked(false); setError(null); }} className={field}>
+                            <option value="latest">Latest{latest ? ` (${when(latest.start_time)})` : ''}</option>
+                            {sorted.map(s => <option key={s.id} value={s.id}>{when(s.start_time)} · {formatStored(s.size_bytes)}{s.state === 'unchecked' ? ' · not checked' : ''}</option>)}
                         </select>
                     </label>
                     {enclaves.length > 1 && (
@@ -429,15 +463,17 @@ function RestoreDialog({ app, token, snapshots, initial, deployments, enclaves, 
                         <input value={typed} onChange={e => setTyped(e.target.value)} placeholder={app.name} className={`${field} font-mono`} autoFocus />
                     </label>
                     {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+                    {unchecked && acceptButton}
                     <div className="flex justify-end gap-2">
-                        <button onClick={() => setStep(1)} disabled={submitting} className={btn}>Back</button>
-                        <button onClick={restore} disabled={typed !== app.name || submitting} className={btnDanger}>
+                        <button onClick={() => { setUnchecked(false); setError(null); setStep(1); }} disabled={submitting} className={btn}>Back</button>
+                        <button onClick={() => restore()} disabled={typed !== app.name || submitting} className={btnDanger}>
                             {submitting ? 'Restoring…' : 'Delete volume and restore'}
                         </button>
                     </div>
                 </>
             )}
             {step === 1 && error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
+            {step === 1 && unchecked && acceptButton}
         </Modal>
     );
 }

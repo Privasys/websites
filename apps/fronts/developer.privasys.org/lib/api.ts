@@ -1911,7 +1911,8 @@ export function deleteVolume(token: string, id: string): Promise<{ status: strin
 // The enclave running the app backs its volume up to immutable object storage,
 // encrypted under the app key its owner holds. Errors carry a `code`
 // (byok_required, not_configured, not_running, moving, busy, app_exists,
-// snapshot_not_found, not_found): read it with apiErrorCode.
+// snapshot_not_found, restore_point_incomplete, restore_point_unchecked,
+// not_found): read it with apiErrorCode.
 
 export interface BackupOptions {
     available: boolean;
@@ -1927,6 +1928,9 @@ export interface BackupSnapshot {
     end_time: string;
     size_bytes: number;
     files: number;
+    // Only a complete point can be restored; an unchecked one is from before
+    // this was recorded. Absent on an older control plane.
+    state?: 'complete' | 'incomplete' | 'unchecked';
     retention?: string[];
     description?: string; // scheduled | manual
 }
@@ -2027,7 +2031,7 @@ export function startBackup(token: string, appId: string): Promise<{ job: Backup
 
 // restoreApp redeploys the app onto a restore point, all on the server: it
 // stops the deployment and deletes the volume first when there is one.
-export function restoreApp(token: string, appId: string, body: { snapshot_id: string; enclave_id?: string; version_id?: string }): Promise<{ deployment: AppDeployment; snapshot_id: string }> {
+export function restoreApp(token: string, appId: string, body: { snapshot_id: string; accept_unchecked?: boolean; enclave_id?: string; version_id?: string }): Promise<{ deployment: AppDeployment; snapshot_id: string; snapshot_time?: string }> {
     return request(`/api/v1/apps/${encodeURIComponent(appId)}/restore`, token, {
         method: 'POST',
         body: JSON.stringify(body)
