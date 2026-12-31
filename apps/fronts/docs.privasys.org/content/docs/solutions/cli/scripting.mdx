@@ -72,6 +72,10 @@ On a terminal, the CLI says when it is not talking to production, and why:
 [test platform, from your saved configuration; --prod for production]
 ```
 
+A script sees this line, on stderr, only when `PRIVASYS_ENDPOINT` selects the test platform (CLI v0.83.0 and later). `--quiet` leaves it out.
+
+The machines follow the same choice. From CLI v0.83.0, a command accepts the enclaves and vaults of the production platform only, unless it runs for the test platform. If it reaches a machine of the test platform by mistake, it stops before sending anything and tells you to use `--test`. A custom environment also accepts production's machines only.
+
 Authentication always uses the production issuer (`privasys.id`), so your identity is the same on every platform.
 
 Each platform has its own **audience**, and the CLI asks the issuer for tokens addressed to the platform it talks to:
