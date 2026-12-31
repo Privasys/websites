@@ -137,6 +137,12 @@ App "payments" writes key "balance"
 
 An application **cannot read or write** keys outside its namespace; the prefixing is enforced by the enclave, not by the application code.
 
+### Application Data Across Restarts and Deploys
+
+Application data survives a restart of the enclave. It stays on the machine that stored it: an app deployed to another machine starts without it.
+
+What happens after a new deploy or a runtime upgrade on the same machine depends on the app's data key. With a vault key, which is the default for new WASM apps, the app opens its data again once the vaults release the key to the new code. Without one, the app starts with a new data key, and data stored before can no longer be read. An app that must keep its data needs a vault key.
+
 ### System Table
 
 The enclave maintains a reserved `__system__` namespace for its own configuration data (sealed config version, module registry, etc.). Application code cannot access this namespace.
