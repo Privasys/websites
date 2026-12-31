@@ -1,0 +1,362 @@
+{
+    "ai": {
+        "eyebrow": "Solution",
+        "title": "AI and agents you can verify.",
+        "intro": "Privasys AI runs open-weight models inside confidential VMs, runs your agents inside an attested harness, and reaches your accounts through connectors that keep no credential at rest. Every leg of the loop, the model, the harness and each tool, proves what it is before it sees your data, and your Privasys Drive is the memory it all works from.",
+        "actions": [
+            {
+                "label": "Try it now",
+                "href": "https://ai.privasys.org",
+                "primary": true
+            },
+            {
+                "label": "Read the documentation",
+                "href": "https://docs.privasys.org/solutions/ai/overview/"
+            }
+        ],
+        "sections": [
+            {
+                "title": "Confidential inference is where it starts.",
+                "lead": "An agent is a loop: the model proposes, tools act, the results come back. Protect the model alone and you have protected one leg of it, while your context travels to whatever operates the rest. Privasys AI attests all three.",
+                "columns": 3,
+                "items": [
+                    {
+                        "title": "The model",
+                        "text": "Open-weight models in Intel TDX with the NVIDIA H100 in confidential-compute mode. Every reply carries a hardware-signed receipt of the code, weights and configuration that produced it."
+                    },
+                    {
+                        "title": "The agent",
+                        "text": "Privasys Harness runs the agent loop in its own enclave. Every call it makes leaves through a gate that admits only the attested services you approved in your wallet."
+                    },
+                    {
+                        "title": "Its reach",
+                        "text": "Your Drive is its memory, and Privasys Connectors reach your mail, calendar, files and meetings. Each is a separately attested enclave, and none keeps your credential at rest."
+                    }
+                ]
+            },
+            {
+                "title": "What every session gives you.",
+                "columns": 3,
+                "items": [
+                    {
+                        "title": "Confidential VM",
+                        "text": "Inference runs inside an Intel TDX trust domain with the GPU in NVIDIA Confidential Computing mode. CPU memory and GPU VRAM are encrypted and isolated from the cloud operator. Even Privasys cannot see your prompts."
+                    },
+                    {
+                        "title": "Reproducible inference",
+                        "text": "Every response carries the model digest, server image hash and seed metadata. Anyone can rebuild the exact runtime from source and replay the same generation. The answer is auditable, not just trusted."
+                    },
+                    {
+                        "title": "Attested chat",
+                        "text": "Before the first prompt leaves your browser, the chat client verifies a fresh TDX quote bound to the connection’s TLS key. You see the exact model and code hash you are talking to, signed by the hardware."
+                    }
+                ]
+            },
+            {
+                "title": "Agents you can verify.",
+                "lead": "Privasys Harness is where the loop runs: an open-source agent harness pinned at an exact commit and composed inside an attested enclave, so what executes is what was measured, and the measurement is what your wallet approves.",
+                "columns": 2,
+                "items": [
+                    {
+                        "title": "Every call leaves through a gate",
+                        "text": "Model calls and tool calls go through an egress proxy inside the same enclave. It speaks mutual RA-TLS and admits only the services in the app’s declared dependency set, which your wallet shows you at consent. Anything else is refused."
+                    },
+                    {
+                        "title": "Verification in the product",
+                        "text": "The harness shows its live hardware quote against a challenge you can regenerate, and every tool call in the trajectory carries its own attestation, checked against the measurement pinned for that tool."
+                    },
+                    {
+                        "title": "Replay a whole turn",
+                        "text": "A turn is several model calls and the tool results between them. The harness replays all of it and reports, step by step, whether the prompt, the clock and the reply came back identical to the record."
+                    },
+                    {
+                        "title": "A folder of its own",
+                        "text": "Approve the harness on your wallet and it gets a folder in your Drive for its agents, skills and working files, under your quota and your Revoke, rather than a database on our servers."
+                    }
+                ],
+                "actions": [
+                    {
+                        "label": "Introducing Privasys Harness",
+                        "href": "/blog/an-agent-you-can-verify-introducing-privasys-harness/"
+                    },
+                    {
+                        "label": "Replay the turn",
+                        "href": "/blog/replay-the-turn-reproducible-agents-tool-calls-included/"
+                    }
+                ]
+            },
+            {
+                "id": "connectors",
+                "eyebrow": "Your accounts",
+                "title": "Privasys Connectors",
+                "lead": "Every useful agent needs your accounts, and the usual way to give it them is to hand a password or a long-lived token to a service you cannot inspect, on a machine you cannot see, which keeps it for as long as it likes. The model gets all the scrutiny; the connector, which actually holds the keys to your correspondence, gets almost none. Privasys Connectors make that leg as verifiable as the rest.",
+                "columns": 2,
+                "items": [
+                    {
+                        "title": "Your credential is never at rest",
+                        "text": "What opens your account lives in the memory of the attested connector and on your own phone. It is never written to a disk we operate and never appears in a log. If the connector restarts, it asks your phone again: one tap."
+                    },
+                    {
+                        "title": "One account, one purpose, one Revoke",
+                        "text": "The access you approve is for one app. It says what the app may do and when it ends, and it stays valid when the app is updated. Your wallet lists what holds access, and Revoke takes effect immediately."
+                    },
+                    {
+                        "title": "Sign in, never hand over a password",
+                        "text": "You type your address, the connector works out who hosts it, and you sign in at Google or Microsoft in your own browser. A password is asked for only by providers that offer nothing better."
+                    },
+                    {
+                        "title": "Attested on both ends, and open",
+                        "text": "The agent verifies the connector’s code and the connector verifies the agent’s before a byte moves. The code is open source, and the measured build is what your wallet approves, so you verify rather than trust."
+                    }
+                ],
+                "note": "Mail, calendar, files and meetings are available, and more will follow. Agents leave drafts and proposals for you to send or confirm.",
+                "actions": [
+                    {
+                        "label": "Explore the connectors",
+                        "href": "/solutions/ai/connectors/"
+                    },
+                    {
+                        "label": "Connectors documentation",
+                        "href": "https://docs.privasys.org/solutions/ai/connectors/"
+                    }
+                ]
+            },
+            {
+                "title": "Built for the data that matters.",
+                "columns": 3,
+                "items": [
+                    {
+                        "title": "AI that knows you",
+                        "text": "The best outcomes come from real, private data, not sanitised summaries. Privasys AI can work directly on your transactions, records, or contracts, because the data stays encrypted in hardware throughout."
+                    },
+                    {
+                        "title": "Private knowledge retrieval",
+                        "text": "Augment the model with your own documents through [Privasys Drive](/solutions/drive/). Ingestion, embedding, and retrieval all happen inside the enclave, so your data is never exposed, even to the model provider."
+                    },
+                    {
+                        "title": "Where it was impossible before",
+                        "text": "Finance over transaction data, healthcare over patient records, legal over confidential files, government over classified information. Using AI on this data no longer means surrendering control of it."
+                    }
+                ]
+            },
+            {
+                "title": "How it works.",
+                "columns": 2,
+                "items": [
+                    {
+                        "title": "Hardware-rooted trust chain",
+                        "text": "The TDX module measures the boot kernel, the verified read-only root filesystem, the inference server image and the model weights into the TDX RTMRs. The H100 attests its CC-mode firmware over SPDM. Both evidence trees are folded into the TLS certificate the chat client sees."
+                    },
+                    {
+                        "title": "OpenAI and Anthropic APIs, attested edges",
+                        "text": "Each instance serves the OpenAI chat completions and the Anthropic Messages APIs, with embeddings and reranking beside them, over channels that end inside the enclave. The request and response bodies are the ones your code already speaks; the difference is that you can prove who answered."
+                    },
+                    {
+                        "title": "Distributed attestation verifier",
+                        "text": "Quote signature verification runs against an independent attestation-server, so the inference VM cannot lie about its own attestation. The verifier’s policy and code hashes are part of the published trust chain."
+                    },
+                    {
+                        "title": "Per-tenant isolation by design",
+                        "text": "Dedicated fleets get their own VM, their own model menu and their own private retrieval store. Public fleets share infrastructure but never state. Quota and identity are enforced by Privasys ID, not by the inference node."
+                    }
+                ]
+            },
+            {
+                "title": "How it compares.",
+                "columns": 2,
+                "items": [
+                    {
+                        "title": "vs. closed APIs",
+                        "text": "OpenAI, Anthropic and the like give you a smart endpoint and a policy promise. There is no cryptographic proof of which model answered, what code ran, or where your data went after it left your browser. Privasys AI gives you all three on every request."
+                    },
+                    {
+                        "title": "vs. self-hosted vLLM",
+                        "text": "Self-hosted vLLM gives you control of the box. Privasys AI gives you the same control plus a hardware-attested trust chain, a managed attestation verifier, reproducibility metadata, and a chat front-end your users can verify without reading PEM files."
+                    }
+                ]
+            },
+            {
+                "title": "Confidential computing boundaries",
+                "lead": "Confidential computing protects your data from the cloud operator and the host system. It does not rule out mistakes in the model or in the software around it: attestation proves which code ran, not that the code is free of bugs. Agents and connectors work the same way. You can see which code holds your credential and which services an agent may call, and the agent works within the access you give it, so we suggest granting only what a task needs. The Privasys code that runs in these enclaves is open source, along with the build recipe and our patches, so you are welcome to read it, build it yourself and check which build is running.",
+                "wide": true,
+                "actions": [
+                    {
+                        "label": "Read the engineering posts",
+                        "href": "/blog/"
+                    },
+                    {
+                        "label": "Read the architecture doc",
+                        "href": "https://docs.privasys.org/technology/confidential-ai/architecture/"
+                    }
+                ]
+            }
+        ]
+    },
+    "connectors": {
+        "eyebrow": "[Privasys AI](/solutions/ai/)",
+        "title": "Give your agent reach. Keep your keys.",
+        "intro": "Connectors let the agents in Privasys Harness work with the accounts you already have: your mail, calendars, files and meetings. You approve each account on your phone, and what opens it is never stored on our servers.",
+        "actions": [
+            {
+                "label": "Try it now",
+                "href": "https://ai.privasys.org",
+                "primary": true
+            },
+            {
+                "label": "Read the documentation",
+                "href": "https://docs.privasys.org/solutions/ai/connectors/"
+            }
+        ],
+        "sections": [
+            {
+                "title": "One part of a private assistant",
+                "lead": "An assistant needs somewhere to think, something to remember and a way to act. In Privasys AI, the model answers, the harness runs the agent, your Drive is its memory and the connectors are its reach. Each part runs in its own protected environment, and they check each other before any data moves."
+            },
+            {
+                "title": "Available connectors",
+                "columns": 2,
+                "items": [
+                    {
+                        "title": "Mail",
+                        "text": [
+                            "Reads and searches your mail, labels it and drafts replies.",
+                            "Gmail, Google Workspace, Outlook.com, Microsoft 365, Exchange Server and any IMAP mailbox."
+                        ],
+                        "link": {
+                            "label": "Learn more",
+                            "href": "https://docs.privasys.org/solutions/ai/connectors/mail/",
+                            "about": "Mail connector documentation"
+                        }
+                    },
+                    {
+                        "title": "Calendar",
+                        "text": [
+                            "Shows what is planned, finds free time and proposes events.",
+                            "Google, Microsoft 365, Exchange Server and any CalDAV calendar."
+                        ],
+                        "link": {
+                            "label": "Learn more",
+                            "href": "https://docs.privasys.org/solutions/ai/connectors/calendar/",
+                            "about": "Calendar connector documentation"
+                        }
+                    },
+                    {
+                        "title": "Files",
+                        "text": [
+                            "Finds documents, reads them as text and saves notes in one folder.",
+                            "Google Drive, OneDrive and SharePoint."
+                        ],
+                        "link": {
+                            "label": "Learn more",
+                            "href": "https://docs.privasys.org/solutions/ai/connectors/files/",
+                            "about": "Files connector documentation"
+                        }
+                    },
+                    {
+                        "title": "Meetings",
+                        "text": [
+                            "Reads the transcripts of your meetings and keeps them in your Drive.",
+                            "Zoom and Microsoft Teams."
+                        ],
+                        "link": {
+                            "label": "Learn more",
+                            "href": "https://docs.privasys.org/solutions/ai/connectors/meetings/",
+                            "about": "Meetings connector documentation"
+                        }
+                    }
+                ],
+                "note": "More will follow. Every connector is built on the same foundations, so each new one asks for your approval and protects your account in the same way."
+            },
+            {
+                "title": "The same rules for every connector",
+                "columns": 2,
+                "items": [
+                    {
+                        "title": "You approve on your phone",
+                        "text": "Your wallet checks the connector and the app that is asking, then shows who wants access, what it may do and until when. An approval is for one app, and you can withdraw it at any time."
+                    },
+                    {
+                        "title": "Your credential is not stored on our servers",
+                        "text": "What opens your account is kept on your phone and used in the connector’s memory. It is not written to a disk or a log, and the agent never receives it."
+                    },
+                    {
+                        "title": "Your content stays where it is",
+                        "text": "Mail, events and files stay with your provider. A connector reads what a task needs and keeps no copy. Transcripts you save go to your own Drive."
+                    },
+                    {
+                        "title": "You can check it",
+                        "text": "Each connector runs in its own hardware-protected environment and proves which code it runs. The code is open source."
+                    }
+                ]
+            },
+            {
+                "id": "mail",
+                "eyebrow": "An example",
+                "title": "What it looks like with your mail",
+                "columns": 3,
+                "items": [
+                    {
+                        "title": "“What came in since yesterday that needs an answer from me?”",
+                        "text": "The agent reads your new messages and lists the ones waiting for you. It can label them, so you see the result in your own mail app."
+                    },
+                    {
+                        "title": "“What did we agree with the landlord about the deposit?”",
+                        "text": "It searches years of mail with your provider’s own search, reads the conversation and any attached document, and tells you which message the answer comes from."
+                    },
+                    {
+                        "title": "“Draft an answer to this, in my usual style.”",
+                        "text": "It looks at how you write in your sent mail and leaves a reply in your Drafts folder. You read it, change it and send it yourself."
+                    }
+                ],
+                "note": "The connector looks for login codes, password-reset links and sign-in links in the text of a message, and removes the ones it recognises.",
+                "actions": [
+                    {
+                        "label": "More about the Mail connector",
+                        "href": "https://docs.privasys.org/solutions/ai/connectors/mail/"
+                    }
+                ]
+            },
+            {
+                "title": "Common questions",
+                "columns": 2,
+                "compact": true,
+                "items": [
+                    {
+                        "title": "Do I need to install anything?",
+                        "text": "Only the Privasys Wallet on your phone. You use the connectors from Privasys AI in your browser."
+                    },
+                    {
+                        "title": "Can an agent send mail or delete my files?",
+                        "text": "No. The connectors have no tool for either, so a hidden instruction in an email cannot trigger them. Today an agent leaves drafts and proposals. Sending will be a separate permission that you grant on your phone."
+                    },
+                    {
+                        "title": "How do I stop access?",
+                        "text": "Open Access in your wallet and remove the approval. The connector refuses the next call."
+                    },
+                    {
+                        "title": "What happens when a connector restarts?",
+                        "text": "It has forgotten everything. Your phone asks you again, and normally one tap reconnects the account."
+                    },
+                    {
+                        "title": "My account is somewhere else. Can you add it?",
+                        "text": "We are building more connectors, and the shared SDK is open so that you can write one too. Tell us what you need."
+                    }
+                ]
+            },
+            {
+                "title": "Build your own",
+                "lead": "The shared SDK covers approvals, sign-in, credentials and access checks. You write the part that talks to your service. The SDK is licensed under Apache-2.0, so you can use it in proprietary connectors too.",
+                "actions": [
+                    {
+                        "label": "Write a connector",
+                        "href": "https://docs.privasys.org/solutions/ai/connectors/writing-a-connector/"
+                    },
+                    {
+                        "label": "View the code",
+                        "href": "https://github.com/Privasys/connectors"
+                    }
+                ]
+            }
+        ]
+    }
+}
