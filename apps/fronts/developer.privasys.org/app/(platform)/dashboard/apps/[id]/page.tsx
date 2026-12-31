@@ -2220,6 +2220,12 @@ function McpToolsTab({ app, hostname, token, deployed, onAppUpdate }: { app: App
     );
 }
 
+// sentence makes a server message readable on its own line: a capital and a full stop.
+function sentence(msg: string): string {
+    const m = msg.trim();
+    return m && `${m[0].toUpperCase()}${m.slice(1)}${/[.!?]$/.test(m) ? '' : '.'}`;
+}
+
 // How many past deployments show before "Show all".
 const PAST_DEPLOYMENTS_SHOWN = 5;
 
@@ -2265,6 +2271,7 @@ function DeploymentsTab({ app, deployments, versions, enclaves, builds, token, o
     const [actionsCollapsed, setActionsCollapsed] = useState(true);
     const [stopping, setStopping] = useState<string | null>(null);
     const [stopErrors, setStopErrors] = useState<Record<string, string>>({});
+    const [stopNotice, setStopNotice] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
     // Set when a deploy is refused because the app's .cwasm was AOT-compiled for
     // an older WASM engine than the enclave now runs. The server auto-triggers a
@@ -2770,6 +2777,36 @@ function DeploymentsTab({ app, deployments, versions, enclaves, builds, token, o
         return promoteProfile(stepToken, app.id, versionId, pendingId);
     }
 
+    // deployer returns the deploy call of one run. When the server answers that
+    // the deploy would end the app's stored data, it asks the owner with the
+    // server's own reason and goes on only on their word. The answer holds for
+    // the rest of the run, so a redeploy after an approval does not ask again.
+    function deployer() {
+        let acceptDataLoss = false;
+        return async (versionId: string, location: string, size?: string, opts?: Parameters<typeof deployDirect>[5]) => {
+            try {
+                return await deployDirect(token, app.id, versionId, location, size, { ...opts, acceptDataLoss });
+            } catch (e) {
+                if (acceptDataLoss || apiErrorCode(e) !== 'stored_data_lost') throw e;
+                const reason = e instanceof Error ? e.message : '';
+                acceptDataLoss = await confirm({
+                    title: 'Deploy without the stored data?',
+                    body: (
+                        <>
+                            <p>{sentence(reason)}</p>
+                            <p>If you need the data, cancel and save it first.</p>
+                        </>
+                    ),
+                    confirmLabel: 'Deploy without the data',
+                    danger: true,
+                    typeToConfirm: app.name
+                });
+                if (!acceptDataLoss) throw new Error('Not deployed. The app and its stored data are unchanged.');
+                return await deployDirect(token, app.id, versionId, location, size, { ...opts, acceptDataLoss });
+            }
+        };
+    }
+
     // approveRuntime drives the one-click owner re-approval after a PLATFORM
     // roll of the shared WASM enclave (server-computed app.runtime_reapproval):
     // the running version is unchanged, only the runtime MRENCLAVE moved.
@@ -2788,11 +2825,13 @@ function DeploymentsTab({ app, deployments, versions, enclaves, builds, token, o
         }
         setWorking(true);
         setError(null);
+        setStopNotice(null);
         setRecompiling(false);
+        const deploy = deployer();
         try {
             setWorkMsg('Redeploying on the new runtime…');
             try {
-                await deployDirect(token, app.id, rr.version_id, location);
+                await deploy(rr.version_id, location);
             } catch (e) {
                 const msg = e instanceof Error ? e.message : String(e);
                 if (!/not promoted|approve this version/i.test(msg)) throw e;
@@ -2801,7 +2840,7 @@ function DeploymentsTab({ app, deployments, versions, enclaves, builds, token, o
                 const pendingId = staged.vaults?.find(v => v.ok && v.pending_id != null)?.pending_id;
                 await promoteWithStepUp(rr.version_id, pendingId ?? 0);
                 setWorkMsg('Redeploying on the new runtime…');
-                await deployDirect(token, app.id, rr.version_id, location);
+                await deploy(rr.version_id, location);
             }
         } catch (e) {
             if (apiErrorCode(e) === 'cwasm_version_mismatch') {
@@ -2826,8 +2865,10 @@ function DeploymentsTab({ app, deployments, versions, enclaves, builds, token, o
         }
         setWorking(true);
         setError(null);
+        setStopNotice(null);
         setRecompiling(false);
         setBuildLink(null);
+        const deploy = deployer();
         try {
             // Resolve the version to deploy, by source. Package/cloud-image/upload are
             // immediately ready; a github commit must build first.
@@ -2898,7 +2939,7 @@ function DeploymentsTab({ app, deployments, versions, enclaves, builds, token, o
                     : storageGB ? { storageGB } : undefined;
             setWorkMsg('Deploying…');
             try {
-                await deployDirect(token, app.id, versionId, pickLocation, sizeArg, deployOpts);
+                await deploy(versionId, pickLocation, sizeArg, deployOpts);
             } catch (e) {
                 const msg = e instanceof Error ? e.message : String(e);
                 if (!needsApproval || !/not promoted|approve this version/i.test(msg)) throw e;
@@ -2913,7 +2954,7 @@ function DeploymentsTab({ app, deployments, versions, enclaves, builds, token, o
                 setWorkMsg('Promoting (releasing data key)…');
                 await promoteWithStepUp(versionId, pendingId ?? 0);
                 setWorkMsg('Deploying…');
-                await deployDirect(token, app.id, versionId, pickLocation, sizeArg, deployOpts);
+                await deploy(versionId, pickLocation, sizeArg, deployOpts);
             }
             if (!currentDeployment) { setPickVersion(''); setWasmFile(null); }
         } catch (e) {
@@ -3160,13 +3201,15 @@ function DeploymentsTab({ app, deployments, versions, enclaves, builds, token, o
     async function handleStop(depId: string, force = false) {
         setStopping(depId);
         setError(null);
+        setStopNotice(null);
         try {
-            await stopDeployment(token, app.id, depId, force);
+            const stopped = await stopDeployment(token, app.id, depId, force);
             setStopErrors(prev => {
                 const next = { ...prev };
                 delete next[depId];
                 return next;
             });
+            setStopNotice(stopped.notice ?? null);
             onRefresh();
         } catch (e) {
             const msg = e instanceof Error ? e.message : 'Failed to stop deployment';
@@ -3181,6 +3224,12 @@ function DeploymentsTab({ app, deployments, versions, enclaves, builds, token, o
             {error && (
                 <div className="p-3 rounded-lg bg-red-50 dark:bg-red-900/20 text-sm text-red-700 dark:text-red-300">
                     {error}
+                </div>
+            )}
+
+            {stopNotice && (
+                <div className="p-3 rounded-lg text-xs border bg-blue-50 dark:bg-blue-900/15 border-blue-200 dark:border-blue-800/30 text-blue-700 dark:text-blue-300">
+                    Instance stopped. {sentence(stopNotice)}
                 </div>
             )}
 

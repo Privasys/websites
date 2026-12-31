@@ -1818,6 +1818,8 @@ export async function listDeployLocations(token: string, appId: string): Promise
  * deployment; omitted, the server defaults to the app's instance_size.
  * Validated server-side. (An admin may still target a specific enclave via
  * `enclave_id`; adopters send a location.)
+ * A deploy that would end the app's stored data is refused with the code
+ * `stored_data_lost`; `acceptDataLoss` is the owner's answer to that question.
  */
 export function deployDirect(
     token: string,
@@ -1825,7 +1827,7 @@ export function deployDirect(
     versionId: string,
     location: string,
     instanceSize?: string,
-    opts?: { tenancy?: 'mutualised' | 'dedicated'; instanceId?: string; storageGB?: number }
+    opts?: { tenancy?: 'mutualised' | 'dedicated'; instanceId?: string; storageGB?: number; acceptDataLoss?: boolean }
 ): Promise<AppDeployment> {
     // Deploying onto an owned dedicated instance (opts.instanceId) implies
     // dedicated tenancy and needs no location; otherwise a location selects a
@@ -1838,7 +1840,7 @@ export function deployDirect(
     if (opts?.tenancy) body.tenancy = opts.tenancy;
     if (opts?.storageGB && opts.storageGB > 0) body.storage_gb = opts.storageGB;
     return request<AppDeployment>(
-        `/api/v1/apps/${encodeURIComponent(appId)}/versions/${encodeURIComponent(versionId)}/deploy`,
+        `/api/v1/apps/${encodeURIComponent(appId)}/versions/${encodeURIComponent(versionId)}/deploy${opts?.acceptDataLoss ? '?accept_data_loss=true' : ''}`,
         token,
         { method: 'POST', body: JSON.stringify(body) }
     );
@@ -2241,9 +2243,10 @@ export function deleteInstance(token: string, id: string, force = false): Promis
     return request<{ status: string; message?: string }>(`/api/v1/instances/${encodeURIComponent(id)}${qs}`, token, { method: 'DELETE' });
 }
 
-export function stopDeployment(token: string, appId: string, deploymentId: string, force = false): Promise<AppDeployment> {
+// notice: a note from the server to show with the result.
+export function stopDeployment(token: string, appId: string, deploymentId: string, force = false): Promise<AppDeployment & { notice?: string }> {
     const qs = force ? '?force=true' : '';
-    return request<AppDeployment>(`/api/v1/apps/${encodeURIComponent(appId)}/deployments/${encodeURIComponent(deploymentId)}/stop${qs}`, token, {
+    return request<AppDeployment & { notice?: string }>(`/api/v1/apps/${encodeURIComponent(appId)}/deployments/${encodeURIComponent(deploymentId)}/stop${qs}`, token, {
         method: 'POST',
         body: JSON.stringify({})
     });
