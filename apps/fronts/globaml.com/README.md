@@ -1,11 +1,13 @@
 # globaml.com
 
-The GlobAML placeholder page: one static page over an illustrative
-transaction network (no real accounts).
+The GlobAML site: a home page over an illustrative
+transaction network (no real accounts), and one page for each way of working
+together, `transaction-monitoring/` and `federated-intelligence/`, which share
+`pages.css`. The pages name no bank and no database product.
 
 These files are the built site and are deployed as they are, by the
 `Deploy globaml.com` workflow (dispatch only). `index.html` carries
-the page, its styles, the network data and its drawing script.
+the home page, its styles, the network data and its drawing script.
 
 - Fonts are served from the site (latin subsets, variable): Archivo, Public
   Sans and JetBrains Mono, all under the SIL Open Font License 1.1.
