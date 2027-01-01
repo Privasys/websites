@@ -1311,6 +1311,20 @@ export interface AdminUser {
     is_individual: boolean;
     first_seen_at: string;
     app_count: number;
+    /** Name and email come from a team they were added to, not from their own sign-in. */
+    identity_from_team?: boolean;
+    /** Roles on accounts and apps. Missing from a control plane that does not send them yet. */
+    places?: AdminUserPlace[];
+}
+
+export interface AdminUserPlace {
+    kind: 'account' | 'app' | 'support';
+    id: string;
+    name: string;
+    role: string;
+    /** Their own account or app: the role gives nothing of anyone else's. */
+    own: boolean;
+    personal?: boolean;
 }
 
 export function adminListUsers(token: string): Promise<AdminUser[]> {

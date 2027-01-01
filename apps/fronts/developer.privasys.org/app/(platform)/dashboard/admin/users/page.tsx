@@ -2,7 +2,7 @@
 
 import { useAuth, hasAdminRole } from '~/lib/privasys-auth';
 import { useEffect, useMemo, useState, useCallback } from 'react';
-import { adminListUsers, adminDeleteUser, adminGrantUserCredits, type AdminUser } from '~/lib/api';
+import { adminListUsers, adminDeleteUser, adminGrantUserCredits, type AdminUser, type AdminUserPlace } from '~/lib/api';
 import { managesRole, platformAudience } from '~/lib/api-base-url';
 import { useConfirm } from '~/components/confirm-dialog';
 
@@ -10,7 +10,31 @@ import { useConfirm } from '~/components/confirm-dialog';
 const CREDITS_PER_GBP = 1_000_000;
 
 interface UserRow extends AdminUser {
-    roles: string[];
+    /** Roles privasys.id holds for them, or null when they could not be read. */
+    roles: string[] | null;
+}
+
+/** What one role is on, such as "admin of the app drive". */
+function placeText(p: AdminUserPlace): string {
+    if (p.own && p.personal) return 'Own personal account';
+    const what = p.kind !== 'account' ? 'app' : p.personal ? 'personal account' : 'account';
+    return `${p.role} of ${p.own ? 'their own' : 'the'} ${what} ${p.name || p.id}`;
+}
+
+/** The tiers on privasys.id that follow from a role held here. */
+function impliedTiers(p: AdminUserPlace): string[] {
+    if (p.kind !== 'app') return [p.role];
+    if (p.role === 'viewer') return ['support-viewer'];
+    return [p.role, 'approver', ...(p.own ? ['key-owner'] : [])];
+}
+
+/** The roles on privasys.id that do not follow from the places shown. */
+function otherRoles(user: UserRow): string[] {
+    const shown = new Set((user.places ?? []).flatMap((p) => impliedTiers(p).map((t) => `${p.id.replaceAll('-', '')}:${t}`)));
+    return (user.roles ?? []).filter((r) => {
+        const m = /:(?:account|app):([0-9a-f]{32}:[a-z-]+)$/.exec(r);
+        return !m || !shown.has(m[1]);
+    });
 }
 
 const AVAILABLE_ROLES = ['admin', 'manager', 'monitoring'].map((r) => `${platformAudience()}:${r}`);
@@ -75,17 +99,17 @@ export default function AdminUsersPage() {
             // management-service, NOT from the IdP.
             const base = await adminListUsers(session.accessToken);
             // Roles live in the IdP, keyed by the opaque sub. Fetch each in
-            // parallel; fall back to [] on error so the table still renders.
+            // parallel; null on error, so the table still renders and says so.
             const withRoles = await Promise.all(base.map(async (u): Promise<UserRow> => {
                 try {
                     const res = await fetch(`/api/admin/roles?user_id=${encodeURIComponent(u.sub)}`, {
                         headers: { Authorization: `Bearer ${session.accessToken}` },
                     });
-                    if (!res.ok) return { ...u, roles: [] };
+                    if (!res.ok) return { ...u, roles: null };
                     const data = await res.json();
                     return { ...u, roles: Array.isArray(data.roles) ? data.roles : [] };
                 } catch {
-                    return { ...u, roles: [] };
+                    return { ...u, roles: null };
                 }
             }));
             setUsers(withRoles);
@@ -168,7 +192,7 @@ export default function AdminUsersPage() {
         const label = user.display_name || user.name || user.email || user.sub;
         if (!(await confirm({
             title: `Delete user ${label}?`,
-            body: <><p className="font-mono text-xs">user_id: {user.sub}</p><p>This cannot be undone.</p></>,
+            body: <><p className="font-mono text-xs">user_id: {user.sub}</p>{!!user.places?.length && <p>Only their name, email and first visit are deleted. They keep their roles and stay in this list.</p>}<p>This cannot be undone.</p></>,
             confirmLabel: 'Delete user', danger: true
         }))) return;
         setDeleting(user.sub);
@@ -257,6 +281,9 @@ export default function AdminUsersPage() {
                                             <span className="inline-flex items-center">
                                                 <span className="truncate max-w-[200px] inline-block align-middle" title={user.email}>{user.email}</span>
                                                 <CopyButton value={user.email} label="email" />
+                                                {user.identity_from_team && (
+                                                    <span className="ml-1 text-[11px] text-black/40 dark:text-white/40" title="Entered when they were added to a team, not confirmed by their own sign-in">not confirmed</span>
+                                                )}
                                             </span>
                                         ) : (
                                             <span className="text-black/30 dark:text-white/30">—</span>
@@ -270,10 +297,24 @@ export default function AdminUsersPage() {
                                     </td>
                                     <td className="px-3 py-1.5">
                                         <div className="flex flex-wrap gap-1">
-                                            {user.roles.length === 0 && (
+                                            {user.roles === null && (
+                                                <span className="text-xs text-amber-700 dark:text-amber-300">Platform roles could not be read</span>
+                                            )}
+                                            {user.roles !== null && otherRoles(user).length === 0 && !user.places?.length && (
                                                 <span className="text-xs text-black/30 dark:text-white/30">—</span>
                                             )}
-                                            {user.roles.map((role) => (
+                                            {user.places?.map((p) => (
+                                                <span
+                                                    key={`${p.kind}:${p.id}`}
+                                                    title={p.id}
+                                                    className={`px-1.5 py-0.5 text-[11px] rounded-full ${p.own
+                                                        ? 'text-black/50 dark:text-white/50 bg-black/[0.04] dark:bg-white/[0.06]'
+                                                        : 'font-medium text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-900/20'}`}
+                                                >
+                                                    {placeText(p)}
+                                                </span>
+                                            ))}
+                                            {otherRoles(user).map((role) => (
                                                 <span
                                                     key={role}
                                                     className="inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[11px] font-medium rounded-full bg-indigo-50 dark:bg-indigo-900/20 text-indigo-700 dark:text-indigo-300"
@@ -293,7 +334,7 @@ export default function AdminUsersPage() {
                                         </div>
                                     </td>
                                     <td className="px-3 py-1.5 text-black/50 dark:text-white/50 text-xs whitespace-nowrap">
-                                        {new Date(user.first_seen_at).toLocaleDateString()}
+                                        {user.first_seen_at ? new Date(user.first_seen_at).toLocaleDateString() : '—'}
                                     </td>
                                     <td className="px-3 py-1.5 whitespace-nowrap text-right">
                                         <button
@@ -338,7 +379,7 @@ export default function AdminUsersPage() {
                                         >
                                             <option value="">Select a role…</option>
                                             {AVAILABLE_ROLES.filter(
-                                                (r) => !users.find((u) => u.sub === expandedUser)?.roles.includes(r)
+                                                (r) => !users.find((u) => u.sub === expandedUser)?.roles?.includes(r)
                                             ).map((r) => (
                                                 <option key={r} value={r}>{r}</option>
                                             ))}
