@@ -625,20 +625,28 @@ describe('the full report', () => {
         const show = async (shape: Shape) => {
             const box = render(<AttestationResultView
                 result={report('q', false, shape)} sentChallenge={SENT} expectations={{ appId: IDENTITY[ARC + '4.1'] }}
+                extra={<p>event log verified</p>}
             />);
+            expect(box.textContent).not.toMatch(/matches expected|Measurements match|event log verified|genuine NVIDIA|matched \(RIM\)/);
             await act(async () => { await new Promise((done) => setTimeout(done, 20)); });
             return box.textContent;
         };
         const os_release = { url: 'https://x', tag: 'v1', status: 'verified' };
+        const gpu_attestation = { verified: true, measurements_verified: true };
         const quote = { mr_td: '00'.repeat(48), rtmr1: '00'.repeat(48) };
-        const good = await show({ app: true, quote, over: { os_release } });
+        const good = await show({ app: true, quote, over: { os_release, gpu_attestation } });
         expect(good).toContain('matches expected app identity');
         expect(good).toContain('Measurements match');
         expect(good).toContain('Workload TDX Quote');
+        expect(good).toContain('event log verified');
+        expect(good).toContain('genuine NVIDIA');
         expect(good).not.toContain('not verified');
-        const bad = await show({ app: { measured: 1 }, quote, over: { os_release } });
+        const bad = await show({ app: { measured: 1 }, quote, over: { os_release, gpu_attestation } });
         expect(bad).toContain('This report is not verified. The app\'s own quote comes from a machine with other measurements');
-        expect(bad).not.toMatch(/matches expected|Measurements match|binding verified/);
+        expect(bad).not.toMatch(/matches expected|Measurements match|binding verified|event log verified|genuine NVIDIA|matched \(RIM\)/);
+        const other = await show({ app: true, quote: { ...quote, report_data: '00'.repeat(64) }, over: { os_release, gpu_attestation } });
+        expect(other).toContain('This report is not verified.');
+        expect(other).not.toMatch(/matches expected|Measurements match|binding verified|event log verified|genuine NVIDIA|matched \(RIM\)/);
     });
 
     it('says when the last check failed and the report is an earlier one', () => {

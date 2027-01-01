@@ -117,7 +117,8 @@ export function AttestationResultView({
     /**
      * Optional extra content rendered between the certificate section
      * and the platform-extensions section. Used by the developer
-     * portal to drop in its RTMR event-log replay component.
+     * portal to drop in its RTMR event-log replay component. Shown only
+     * once the browser's own check of the report has passed.
      */
     extra?: React.ReactNode;
     /** Current challenge (hex). When provided alongside
@@ -141,7 +142,10 @@ export function AttestationResultView({
 }) {
     const binding = useBinding(result, sentChallenge, acceptDevelopmentFleet);
     const reportDataCheck = reportDataCheckOf(result.quote, binding);
-    const refused = binding?.status === 'error';
+    // Nothing in the report is marked as matching before the browser's own check
+    // has passed, and nothing at all once it has failed.
+    const trusted = binding?.status === 'match';
+    const refused = binding != null && !trusted;
     const showChallengeEditor = challenge != null && (onChallengeChange || onRegenerateChallenge);
 
     return (
@@ -246,15 +250,15 @@ export function AttestationResultView({
                     quoteVerifyError={quoteVerifyError}
                     reportDataCheck={reportDataCheck}
                     challengeMode={result.challenge_mode}
-                    osRelease={refused ? undefined : result.os_release}
+                    osRelease={trusted ? result.os_release : undefined}
                 />
             )}
 
             {result.gpu_attestation && (
-                <GPUSection gpu={result.gpu_attestation} />
+                <GPUSection gpu={result.gpu_attestation} trusted={trusted} />
             )}
 
-            {extra}
+            {trusted && extra}
 
             {result.extensions?.length > 0 && (
                 <ExtensionsSection
@@ -282,9 +286,9 @@ export function AttestationResultView({
                     description='Per-workload x.509 extensions (OIDs 4.x to 7.x). These bind the specific application code, model and permissions to a dedicated attestation.'
                     extensions={result.app_extensions}
                     accent
-                    expectations={refused ? undefined : expectations}
-                    cwasmHash={refused ? undefined : result.cwasm_hash}
-                    workloadRelease={refused ? undefined : result.workload_release}
+                    expectations={trusted ? expectations : undefined}
+                    cwasmHash={trusted ? result.cwasm_hash : undefined}
+                    workloadRelease={trusted ? result.workload_release : undefined}
                 />
             )}
 
@@ -691,7 +695,7 @@ function QuoteSection({
     );
 }
 
-function GPUSection({ gpu }: { gpu: GPUAttestationResult }) {
+function GPUSection({ gpu, trusted }: { gpu: GPUAttestationResult; trusted: boolean }) {
     const fields = useMemo(() => {
         const rows: Array<{ label: string; value: string; description?: string }> = [];
         if (gpu.driver) rows.push({ label: 'Driver', value: gpu.driver, description: 'NVIDIA driver version reported in the signed attestation report.' });
@@ -706,10 +710,10 @@ function GPUSection({ gpu }: { gpu: GPUAttestationResult }) {
             title='NVIDIA GPU (Confidential Computing)'
             badge={
                 <>
-                    {gpu.verified
+                    {gpu.verified && trusted
                         ? <Badge tone='ok'>{'✓ Verified - genuine NVIDIA GPU, authentic nonce-bound report'}</Badge>
-                        : <Badge tone='err'>{`✗ ${gpu.error || 'GPU attestation failed'}`}</Badge>}
-                    {gpu.verified && (
+                        : !gpu.verified && <Badge tone='err'>{`✗ ${gpu.error || 'GPU attestation failed'}`}</Badge>}
+                    {gpu.verified && trusted && (
                         gpu.measurements_verified
                             ? <Badge tone='ok'>{'✓ Measurements matched (RIM)'}</Badge>
                             : <Badge tone='warn'>Measurements unverified</Badge>
