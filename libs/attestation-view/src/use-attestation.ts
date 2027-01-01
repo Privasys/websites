@@ -10,7 +10,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { AttestationResult, QuoteVerifyResult } from './types';
+import type { AttestationMode, AttestationResult, QuoteVerifyResult } from './types';
 
 /** Generate a 32-byte hex challenge using the Web Crypto API. */
 export function generateChallenge(): string {
@@ -53,6 +53,11 @@ export interface AttestationState {
     /** False when no attestation server is configured, so that no answer on
      *  the quote signature will ever come. */
     quoteCheckable?: boolean;
+    /** The challenge this browser sent for the report shown, '' for none. */
+    sentChallenge: string;
+    /** Whether the report shown is bound to its connection, as calculated in
+     *  this browser. Null while that is not known yet. */
+    quoteBinding: QuoteBinding | null;
 }
 
 export interface AttestationActions {
@@ -93,6 +98,8 @@ async function resolveToken(
 export function useAttestation(target: AttestationTarget): [AttestationState, AttestationActions] {
     const [result, setResultState] = useState<AttestationResult | null>(null);
     const [quoteVerify, setQuoteVerify] = useState<QuoteVerifyResult | null>(null);
+    const [sentChallenge, setSentChallenge] = useState('');
+    const [binding, setBinding] = useState<{ report: AttestationResult; value: QuoteBinding } | null>(null);
     const [challenge, setChallenge] = useState<string>(() =>
         typeof window === 'undefined' ? '' : generateChallenge()
     );
@@ -149,6 +156,7 @@ export function useAttestation(target: AttestationTarget): [AttestationState, At
             if (run !== inspectRun.current) return;
             dropQuoteCheck();
             resultRef.current = data;
+            setSentChallenge(trimmed);
             setResultState(data);
         } catch (e) {
             if (run !== inspectRun.current) return;
@@ -225,6 +233,7 @@ export function useAttestation(target: AttestationTarget): [AttestationState, At
         inspectRun.current++;
         dropQuoteCheck();
         resultRef.current = null;
+        setSentChallenge('');
         setResultState(null);
         setError(null);
         setLoading(false);
@@ -255,10 +264,25 @@ export function useAttestation(target: AttestationTarget): [AttestationState, At
         void verifyQuoteSignature();
     }, [target.autoVerifyQuote, target.verifyQuoteUrl, verifyTokenKey, result, verifyQuoteSignature]);
 
+    // Calculate the binding of every report. The answer is kept with its
+    // report, so a late one never counts for another.
+    useEffect(() => {
+        if (!result) return;
+        let current = true;
+        void checkQuoteBinding(result, sentChallenge).then((value) => {
+            if (current) setBinding({ report: result, value });
+        });
+        return () => {
+            current = false;
+        };
+    }, [result, sentChallenge]);
+
     return [
         {
             result, quoteVerify, challenge, loading, verifying, error, quoteVerifyError,
-            quoteCheckable: Boolean(target.verifyQuoteUrl)
+            quoteCheckable: Boolean(target.verifyQuoteUrl),
+            sentChallenge,
+            quoteBinding: binding && binding.report === result ? binding.value : null
         },
         { inspect, verifyQuoteSignature, regenerateChallenge, newChallenge, setChallenge: setChallengeAction, reset }
     ];
@@ -348,6 +372,73 @@ export async function verifyReportData(
         };
     } catch {
         return { status: 'error' };
+    }
+}
+
+/** The attestation mode of a report. `quote.attestation` is authoritative;
+ *  older payloads without it are inferred from challenge_mode. */
+export function attestationModeOf(result: AttestationResult): AttestationMode | undefined {
+    const q = result.quote;
+    if (!q) return undefined;
+    if (q.attestation === 'challenge' || q.attestation === 'deterministic') return q.attestation;
+    if (result.challenge_mode) return q.context && q.hctx ? 'challenge' : undefined;
+    return q.quote_time ? 'deterministic' : undefined;
+}
+
+export interface QuoteBinding {
+    status: 'match' | 'mismatch' | 'error';
+    computed?: string;
+    actual?: string;
+    /** False when the quote matches, but over a context the service chose: a
+     *  challenge that is not 32 bytes long cannot be the context itself. */
+    ownContext?: boolean;
+}
+
+/**
+ * Calculates, from the quote itself, whether a report is bound to the
+ * connection it was taken on and to the challenge this browser sent for it
+ * ('' when it sent none). What the service says about the challenge it used is
+ * compared, never used.
+ *
+ * The exporter value and the certificate key come from the service that made
+ * the connection. A match therefore shows that the quote belongs to the
+ * connection the service made, not to the visitor's own.
+ */
+export async function checkQuoteBinding(result: AttestationResult, sentChallenge: string): Promise<QuoteBinding> {
+    const quote = result.quote;
+    const mode = attestationModeOf(result);
+    const sent = sentChallenge.toLowerCase();
+    const actual = quote?.raw_base64 ? quoteReportData(quote.raw_base64) : undefined;
+    if (!quote || !mode || !actual) return { status: 'error' };
+    if (quote.report_data && quote.report_data.toLowerCase() !== actual) return { status: 'error' };
+    if (sent && (mode !== 'challenge' || result.challenge?.toLowerCase() !== sent)) return { status: 'error' };
+    if (!sent && mode !== 'deterministic') return { status: 'error' };
+    const ownContext = !sent || sent.length === CONTEXT_LEN * 2;
+    const checked = await verifyReportData({
+        pubKeySha256Hex: result.certificate?.public_key_sha256 ?? '',
+        reportDataHex: actual,
+        mode,
+        quoteTime: quote.quote_time,
+        contextHex: ownContext ? sent : quote.context,
+        hctxB64: quote.hctx,
+        gpuEvidenceB64: quote.gpu_evidence_base64
+    });
+    return { ...checked, ownContext };
+}
+
+/** report_data as the quote carries it (hex): the bytes whose signature the
+ *  attestation server checks. SGX quotes v3 and TDX quotes v4. */
+function quoteReportData(rawBase64: string): string | undefined {
+    try {
+        const raw = base64ToBytes(rawBase64);
+        const head = new DataView(raw.buffer);
+        const version = head.getUint16(0, true);
+        const tee = head.getUint32(4, true);
+        const at = version === 3 && tee === 0 ? 368 : version === 4 && tee === 0x81 ? 568 : undefined;
+        if (at === undefined || raw.length < at + 64) return undefined;
+        return bytesToHex(raw.slice(at, at + 64));
+    } catch {
+        return undefined;
     }
 }
 

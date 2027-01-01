@@ -1,11 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
 import { act, type ReactElement } from 'react';
+import { createHash, webcrypto } from 'node:crypto';
 import { createRoot, type Root } from 'react-dom/client';
 import { AttestationResultView } from './components/attestation-result-view';
 import { attestationStatusOf } from './components/badge';
 import { computeAttestationSummary } from './components/composite-attestation-view';
 import type { AttestationResult, QuoteVerifyResult } from './types';
-import { useAttestation, type AttestationActions, type AttestationState } from './use-attestation';
+import { checkQuoteBinding, useAttestation, type AttestationActions, type AttestationState } from './use-attestation';
+
+Object.defineProperty(globalThis.crypto, 'subtle', { value: webcrypto.subtle });
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let roots: Root[] = [];
@@ -20,19 +23,52 @@ const render = (element: ReactElement): HTMLElement => {
     return box;
 };
 
-const report = (raw?: string, mock = false) => ({
-    challenge_mode: false,
-    tls: { version: 'TLS 1.3', cipher_suite: 'x' },
-    certificate: {},
-    extensions: [],
-    quote: raw === undefined ? undefined : { type: 'TDX Quote', raw_base64: raw, is_mock: mock }
-} as unknown as AttestationResult);
+const sha = (kind: string, ...parts: Uint8Array[]) => createHash(kind).update(Buffer.concat(parts)).digest();
+const KEY = sha('sha256', Buffer.from('key'));
+const HCTX = Buffer.alloc(32, 7);
+const SENT = 'ab'.repeat(32);
+
+/** A report as the service sends it, bound to the challenge and honest unless
+ *  `change` says otherwise. `tag` tells one quote from another. */
+type Shape = { challenge?: string; sgx?: boolean; gpu?: Buffer; quote?: Record<string, unknown>; over?: Record<string, unknown> };
+const report = (tag?: string, mock = false, { challenge = SENT, sgx = false, gpu, quote = {}, over = {} }: Shape = {}) => {
+    const time = '2027-01-01T10:00Z';
+    const context = challenge.length === 64 ? Buffer.from(challenge, 'hex') : Buffer.alloc(32, 9);
+    const bound = challenge ? [context, HCTX] : [Buffer.from(time)];
+    const data = sha('sha512', KEY, ...bound, ...(gpu ? [sha('sha256', gpu)] : []));
+    const raw = Buffer.alloc(700);
+    raw.writeUInt16LE(sgx ? 3 : 4, 0);
+    raw.writeUInt32LE(sgx ? 0 : 0x81, 4);
+    data.copy(raw, sgx ? 368 : 568);
+    raw.write(tag ?? '', 650);
+    return {
+        challenge_mode: Boolean(challenge),
+        challenge: challenge || undefined,
+        tls: { version: 'TLS 1.3', cipher_suite: 'x' },
+        certificate: { public_key_sha256: KEY.toString('hex') },
+        extensions: [],
+        quote: tag === undefined ? undefined : {
+            type: sgx ? 'SGX Quote' : 'TDX Quote',
+            raw_base64: tag && raw.toString('base64'),
+            is_mock: mock,
+            report_data: data.toString('hex'),
+            attestation: challenge ? 'challenge' : 'deterministic',
+            quote_time: time,
+            ...(challenge ? { context: context.toString('hex'), hctx: HCTX.toString('base64') } : {}),
+            ...(gpu ? { gpu_evidence_base64: gpu.toString('base64') } : {}),
+            ...quote
+        },
+        ...over
+    } as unknown as AttestationResult;
+};
+const tagOf = (raw?: string) => Buffer.from(raw ?? '', 'base64').toString('latin1').slice(650).replace(/\0/g, '');
 const yes: QuoteVerifyResult = { success: true, status: 'OK' };
 const no: QuoteVerifyResult = { success: false, status: 'ERROR' };
 
 const idle: AttestationState = {
     result: null, quoteVerify: null, challenge: '', loading: false, verifying: false,
-    error: null, quoteVerifyError: null, quoteCheckable: true
+    error: null, quoteVerifyError: null, quoteCheckable: true,
+    sentChallenge: SENT, quoteBinding: { status: 'match', ownContext: true }
 };
 const statusOf = (s: Partial<AttestationState>, expectations?: { appId: string }) =>
     attestationStatusOf(computeAttestationSummary({ ...idle, ...s }, expectations), true);
@@ -51,6 +87,11 @@ describe('the badge', () => {
         ['the first check failed', { error: 'down' }, 'Attestation error'],
         ['the server refused the check', { result: report('q'), quoteVerifyError: 'sign in' }, 'Signature not checked'],
         ['no server is configured', { result: report('q'), quoteCheckable: false }, 'Signature not checked'],
+        ['the quote does not match', { result: report('q'), quoteVerify: yes, quoteBinding: { status: 'mismatch', ownContext: true } }, 'Quote not bound'],
+        ['the binding cannot be calculated', { result: report('q'), quoteVerify: yes, quoteBinding: { status: 'error' } }, 'Quote not bound'],
+        ['the context is not the challenge sent', { result: report('q'), quoteVerify: yes, quoteBinding: { status: 'match', ownContext: false } }, 'Quote not bound'],
+        ...['report_data_verified', 'challenge_verified', 'deterministic_verified'].map((field): [string, Partial<AttestationState>, string] =>
+            [`the service says ${field} is false`, { result: report('q', false, { quote: { [field]: false } }), quoteVerify: yes }, 'Quote not bound']),
         ['the server says no', { result: report('q'), quoteVerify: no }, 'Quote failed'],
         ['the answer names no success', { result: report('q'), quoteVerify: {} as QuoteVerifyResult }, 'Quote failed']
     ];
@@ -61,6 +102,7 @@ describe('the badge', () => {
     const waiting: Array<[string, Partial<AttestationState>]> = [
         ['nothing has run yet', {}],
         ['the report arrived and its quote check has not started', { result: report('q') }],
+        ['the binding is being calculated', { result: report('q'), quoteVerify: yes, quoteBinding: null }],
         ['the quote check runs', { result: report('q'), verifying: true }],
         ['a new check runs over a verified report', { result: report('q'), quoteVerify: yes, loading: true }]
     ];
@@ -71,6 +113,38 @@ describe('the badge', () => {
     it('fails on a digest that does not match', () => {
         expect(statusOf({ result: report('q'), quoteVerify: yes }, { appId: 'aa' }))
             .toEqual({ status: 'failed', reason: 'Digest mismatch' });
+    });
+});
+
+describe('the binding', () => {
+    const of = async (shape: Shape, sent: string) => {
+        const { status, ownContext } = await checkQuoteBinding(report('q', false, shape), sent);
+        return status === 'match' && !ownContext ? 'not own context' : status;
+    };
+    const gpu = Buffer.from('gpu evidence');
+
+    const cases: Array<[string, string, Shape, string?]> = [
+        ['a TDX report over the challenge sent', 'match', {}],
+        ['an SGX report, on which the service gives no verdict', 'match', { sgx: true }],
+        ['a report without a challenge, by its quote time', 'match', { challenge: '' }],
+        ['a report with GPU evidence', 'match', { gpu }],
+        ['GPU evidence the quote does not cover', 'mismatch', { quote: { gpu_evidence_base64: gpu.toString('base64') } }],
+        ['GPU evidence left out', 'mismatch', { gpu, quote: { gpu_evidence_base64: undefined } }],
+        ['another key', 'mismatch', { over: { certificate: { public_key_sha256: '00'.repeat(32) } } }],
+        ['another exporter value', 'mismatch', { quote: { hctx: Buffer.alloc(32, 8).toString('base64') } }],
+        ['a report for another challenge that names it', 'error', { challenge: 'cd'.repeat(32) }, SENT],
+        ['a report for another challenge that names the one sent', 'mismatch', { challenge: 'cd'.repeat(32), over: { challenge: SENT } }, SENT],
+        ['a report that names no challenge', 'error', { over: { challenge: undefined } }],
+        ['a report without a challenge when one was sent', 'error', { challenge: '' }, SENT],
+        ['a challenge report when none was sent', 'error', {}, ''],
+        ['a missing exporter value', 'error', { quote: { hctx: undefined } }],
+        ['a missing key', 'error', { over: { certificate: {} } }],
+        ['report data that is not the quote\'s own', 'error', { quote: { report_data: '00'.repeat(64) } }],
+        ['a quote that cannot be read', 'error', { quote: { raw_base64: 'AAAA' } }],
+        ['a challenge that is not 32 bytes', 'not own context', { challenge: 'ab'.repeat(16) }]
+    ];
+    it.each(cases.map(([name, want, shape, sent]) => [name, want, shape, sent ?? shape.challenge ?? SENT] as const))('%s: %s', async (_name, want, shape, sent) => {
+        expect(await of(shape, sent)).toBe(want);
     });
 });
 
@@ -85,6 +159,8 @@ beforeEach(() => {
             url, body: init?.body ?? '', headers: init?.headers ?? {},
             answer: (status, json) => act(async () => {
                 resolve({ ok: status === 200, status, statusText: '', json: async () => json } as Response);
+                // Time for the digests of the binding, which run outside React.
+                await new Promise((done) => setTimeout(done, 20));
             })
         });
     })) as typeof fetch;
@@ -117,10 +193,17 @@ const call = async (n: number) => {
     return calls[n];
 };
 
+/** Answers attest request n with an honest report for the challenge it sent. */
+const attest = async (n: number, tag: string, mock = false, shape: Shape = {}) => {
+    const request = await call(n);
+    const challenge = new URL(request.url).searchParams.get('challenge') ?? '';
+    await request.answer(200, report(tag, mock, { challenge, ...shape }));
+};
+
 describe('the badge over real requests', () => {
     it('is verified only once the quote check answered', async () => {
         const { now, seen } = start();
-        await (await call(0)).answer(200, report('a'));
+        await attest(0, 'a');
         const check = await call(1);
         expect(now().badge.status).toBe('verifying');
         expect(seen).not.toContain('verified');
@@ -130,7 +213,7 @@ describe('the badge over real requests', () => {
 
     it('fails after a failed re-check, with the earlier report still there', async () => {
         const { now } = start();
-        await (await call(0)).answer(200, report('a'));
+        await attest(0, 'a');
         await (await call(1)).answer(200, yes);
         act(() => void now().actions.inspect());
         expect(now().badge.status).toBe('verifying');
@@ -141,12 +224,12 @@ describe('the badge over real requests', () => {
 
     it('never puts a late answer on another report', async () => {
         const { now } = start();
-        await (await call(0)).answer(200, report('a'));
+        await attest(0, 'a');
         const late = await call(1);
         act(() => void now().actions.inspect());
-        await (await call(2)).answer(200, report('b'));
+        await attest(2, 'b');
         const own = await call(3);
-        expect(JSON.parse(own.body).quote).toBe('b');
+        expect(tagOf(JSON.parse(own.body).quote)).toBe('b');
         await late.answer(200, yes);
         expect(now().state.quoteVerify).toBeNull();
         expect(now().state.verifying).toBe(true);
@@ -159,14 +242,14 @@ describe('the badge over real requests', () => {
         const { now } = start();
         const old = await call(0);
         act(() => void now().actions.inspect());
-        await (await call(1)).answer(200, report('b'));
+        await attest(1, 'b');
         await old.answer(200, report('a'));
-        expect(now().state.result?.quote?.raw_base64).toBe('b');
+        expect(tagOf(now().state.result?.quote?.raw_base64)).toBe('b');
     });
 
     it('says to a visitor without a sign-in that the signature was not checked', async () => {
         const { now } = start();
-        await (await call(0)).answer(200, report('a'));
+        await attest(0, 'a');
         const check = await call(1);
         expect(check.headers.Authorization).toBeUndefined();
         await check.answer(401);
@@ -176,7 +259,7 @@ describe('the badge over real requests', () => {
 
     it('asks once per report when the page passes new token functions on every render', async () => {
         const { now, again } = start('https://as/verify', () => async () => 'token');
-        await (await call(0)).answer(200, report('a'));
+        await attest(0, 'a');
         const check = await call(1);
         expect(check.headers.Authorization).toBe('Bearer token');
         again();
@@ -189,7 +272,7 @@ describe('the badge over real requests', () => {
     it('asks again when a token source arrives', async () => {
         let source: (() => Promise<string>) | undefined;
         const { now, again } = start('https://as/verify', () => source);
-        await (await call(0)).answer(200, report('a'));
+        await attest(0, 'a');
         await (await call(1)).answer(401);
         source = async () => 'token';
         again();
@@ -199,9 +282,30 @@ describe('the badge over real requests', () => {
         expect(now().badge.status).toBe('verified');
     });
 
+    it('fails when the report answers another challenge than the one sent', async () => {
+        const { now } = start();
+        await attest(0, 'a', false, { challenge: SENT });
+        await (await call(1)).answer(200, yes);
+        expect(now().state.sentChallenge).not.toBe(SENT);
+        expect(now().badge).toEqual({ status: 'failed', reason: 'Quote not bound' });
+    });
+
+    it('never counts the binding of one report for another', async () => {
+        const { now } = start();
+        await attest(0, 'a');
+        await (await call(1)).answer(200, yes);
+        expect(now().badge.status).toBe('verified');
+        act(() => void now().actions.newChallenge());
+        const shownBefore = now().state.quoteBinding;
+        expect(shownBefore?.status).toBe('match');
+        await attest(2, 'b', false, { challenge: SENT });
+        await (await call(3)).answer(200, yes);
+        expect(now().badge.reason).toBe('Quote not bound');
+    });
+
     it('never asks about a mock quote and never says verified', async () => {
         const { now, seen } = start();
-        await (await call(0)).answer(200, report('a', true));
+        await attest(0, 'a', true);
         expect(calls).toHaveLength(1);
         expect(now().badge.reason).toBe('Mock quote');
         expect(seen).not.toContain('verified');
@@ -209,14 +313,14 @@ describe('the badge over real requests', () => {
 
     it('does not wait for an answer when no server is configured', async () => {
         const { now } = start('');
-        await (await call(0)).answer(200, report('a'));
+        await attest(0, 'a');
         expect(now().badge.reason).toBe('Signature not checked');
     });
 });
 
 describe('the full report', () => {
     const text = (props: Partial<Parameters<typeof AttestationResultView>[0]>) =>
-        render(<AttestationResultView result={report('q')} {...props} />).textContent ?? '';
+        render(<AttestationResultView result={report('q')} sentChallenge={SENT} {...props} />).textContent ?? '';
 
     it('says when the signature was not checked', () => {
         expect(text({})).toContain('Signature not checked');

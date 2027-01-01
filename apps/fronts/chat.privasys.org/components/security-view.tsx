@@ -110,22 +110,8 @@ function AIAttestation({
         if (!onStatus) return;
         if (!attestUrl) { onStatus('failed'); return; }
         if (!ready) { onStatus('verifying'); return; }
-        if (!quoteOk) { onStatus('failed'); return; }
-        // The quote must also be BOUND to this TLS session. Without this the
-        // pill claimed "Verified" while the report-data panel showed a
-        // mismatch ("do not trust this enclave's identity") — a green badge on
-        // an unverifiable binding is worse than no badge. The verdict is the
-        // management-service's own (it computes the full formula, GPU-evidence
-        // fold included); an absent verdict is treated as unproven.
-        const quote = state.result?.quote;
-        if (state.result?.challenge_mode) {
-            if (quote?.challenge_verified !== true) { onStatus('failed'); return; }
-        } else if (quote?.deterministic_verified === false) {
-            onStatus('failed');
-            return;
-        }
-        onStatus('verified');
-    }, [onStatus, attestUrl, ready, quoteOk, state.result]);
+        onStatus(quoteOk ? 'verified' : 'failed');
+    }, [onStatus, attestUrl, ready, quoteOk]);
 
     if (!attestUrl) {
         return (
@@ -164,6 +150,7 @@ function AIAttestation({
         <AttestationResultView
             result={state.result}
             quoteVerify={state.quoteVerify}
+            sentChallenge={state.sentChallenge}
             quoteVerifying={state.verifying}
             quoteVerifyError={state.quoteVerifyError}
             expectations={expectations}

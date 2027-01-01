@@ -301,6 +301,7 @@ function AttestedToolRow({
                         <AttestationResultView
                             result={state.result}
                             quoteVerify={state.quoteVerify}
+                            sentChallenge={state.sentChallenge}
                             quoteVerifying={state.verifying}
                             quoteVerifyError={state.quoteVerifyError}
                             expectations={expectations}

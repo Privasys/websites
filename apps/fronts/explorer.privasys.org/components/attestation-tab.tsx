@@ -108,6 +108,7 @@ export function AttestationTab({ connection }: { connection: ConnectionConfig })
             <AttestationResultView
                 result={state.result}
                 quoteVerify={state.quoteVerify}
+                sentChallenge={state.sentChallenge}
                 quoteVerifying={state.verifying}
                 quoteVerifyError={state.quoteVerifyError}
                 onRefresh={() => void actions.inspect()}

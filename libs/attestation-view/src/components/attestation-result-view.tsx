@@ -13,7 +13,7 @@ import type {
 } from '../types';
 import { PRIVASYS_OID, TEXT_OIDS } from '../types';
 import { hexToPrintableText } from '../internal/use-copy';
-import { verifyReportData } from '../use-attestation';
+import { attestationModeOf, checkQuoteBinding } from '../use-attestation';
 import { FieldRow } from './field-row';
 import { Badge } from './badge';
 
@@ -82,6 +82,7 @@ export function AttestationResultView({
     quoteVerify,
     quoteVerifying,
     quoteVerifyError,
+    sentChallenge,
     expectations,
     onRefresh,
     onReset,
@@ -101,6 +102,9 @@ export function AttestationResultView({
     quoteVerifying?: boolean;
     /** Surfaced as a yellow warning badge in the quote section. */
     quoteVerifyError?: string | null;
+    /** The challenge this browser sent for the report (`state.sentChallenge`),
+     *  '' for none. Never the one the service sends back. */
+    sentChallenge: string;
     /** Optional expected hash values; when provided the matching
      *  workload extension rows render a green/red verification badge. */
     expectations?: AttestationExpectations;
@@ -131,7 +135,7 @@ export function AttestationResultView({
      *  placeholder so users know what to substitute. */
     verifyQuoteUrl?: string;
 }) {
-    const reportDataCheck = useReportDataCheck(result);
+    const reportDataCheck = useReportDataCheck(result, sentChallenge);
     const showChallengeEditor = challenge != null && (onChallengeChange || onRegenerateChallenge);
 
     return (
@@ -297,61 +301,26 @@ type ReportDataCheck =
     | { state: 'mismatch'; computed: string; actual: string }
     | { state: 'error' };
 
-// The attestation mode the verifying service used. `quote.attestation` is
-// authoritative; older payloads without it are inferred from challenge_mode.
-function attestationModeOf(result: AttestationResult): AttestationMode | undefined {
-    const q = result.quote;
-    if (!q) return undefined;
-    if (q.attestation === 'challenge' || q.attestation === 'deterministic') return q.attestation;
-    if (result.challenge_mode) return q.context && q.hctx ? 'challenge' : undefined;
-    return q.quote_time ? 'deterministic' : undefined;
-}
-
-function useReportDataCheck(result: AttestationResult): ReportDataCheck {
+function useReportDataCheck(result: AttestationResult, sentChallenge: string): ReportDataCheck {
     const [check, setCheck] = useState<ReportDataCheck>({ state: 'idle' });
 
     useEffect(() => {
-        const quote = result.quote;
-        const reportData = quote?.report_data;
-        const pubKey = result.certificate?.public_key_sha256;
-        const mode = attestationModeOf(result);
-        if (!quote || !reportData || !pubKey || !mode) {
+        if (!result.quote?.raw_base64 || result.quote.is_mock) {
             setCheck({ state: 'idle' });
             return;
         }
-        // In challenge mode the context is the challenge the browser chose
-        // (when it is 32 bytes) and hctx is the TLS exporter value of the
-        // verifying service's connection. Prefer the browser's own challenge
-        // as the context so a service that echoed a different one mismatches.
-        const contextHex = mode === 'challenge'
-            ? (result.challenge && result.challenge.length === 64 ? result.challenge : quote.context)
-            : undefined;
         let cancelled = false;
         setCheck({ state: 'verifying' });
-        verifyReportData({
-            pubKeySha256Hex: pubKey,
-            reportDataHex: reportData,
-            mode,
-            quoteTime: quote.quote_time,
-            contextHex,
-            hctxB64: quote.hctx,
-            // GPU enclaves (confidential-ai) append SHA-256(GPU evidence) to
-            // the binding; without it the check falsely reports a mismatch.
-            gpuEvidenceB64: quote.gpu_evidence_base64
-        }).then((r) => {
+        void checkQuoteBinding(result, sentChallenge).then((r) => {
             if (cancelled) return;
-            if (r.status === 'match') {
-                setCheck({ state: 'match', computed: r.computed!, actual: r.actual! });
-            } else if (r.status === 'mismatch') {
-                setCheck({ state: 'mismatch', computed: r.computed!, actual: r.actual! });
-            } else {
-                setCheck({ state: 'error' });
-            }
+            setCheck(r.status === 'error'
+                ? { state: 'error' }
+                : { state: r.status, computed: r.computed!, actual: r.actual! });
         });
         return () => {
             cancelled = true;
         };
-    }, [result]);
+    }, [result, sentChallenge]);
 
     return check;
 }
@@ -400,7 +369,7 @@ function ChallengeBanner({
                     {reportDataCheck.state === 'mismatch' || reportDataCheck.state === 'error' ? (
                         <p className='mb-2 text-[11px] font-medium'>
                             {reportDataCheck.state === 'error'
-                                ? 'The report data could not be verified in your browser (the response is missing the context or the exporter value, or they have the wrong length). The quote’s binding to the verifier’s connection could not be confirmed: do not trust this enclave’s identity until this is resolved.'
+                                ? 'The report data could not be verified in your browser (the response names another challenge, or a value is missing or has the wrong length). The quote’s binding to the verifier’s connection could not be confirmed: do not trust this enclave’s identity until this is resolved.'
                                 : 'Report data mismatch. The quote’s ReportData is not SHA-512( SHA-256(public_key) || context || hctx ) for this certificate, your challenge and the exporter value the verifying service supplied, so the quote was not bound to that connection. This is a serious failure: do not trust this enclave’s identity. See the hash comparison in the quote section below.'}
                         </p>
                     ) : (

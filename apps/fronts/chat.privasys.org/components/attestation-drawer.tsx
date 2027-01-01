@@ -45,6 +45,7 @@ export function AttestationDrawer({
                     <AttestationResultView
                         result={state.result}
                         quoteVerify={state.quoteVerify}
+                        sentChallenge={state.sentChallenge}
                         loading={state.loading}
                         error={state.error}
                         onRefresh={() => void actions.inspect()}

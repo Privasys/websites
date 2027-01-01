@@ -54,7 +54,7 @@ export interface CompositeAttestationViewProps {
  */
 export interface AttestationSummary {
     ready: boolean;     // there is a verdict: no request runs and no answer is awaited
-    quoteOk: boolean;   // the attestation server answered success for the report shown
+    quoteOk: boolean;   // the server answered success for the report shown, and the quote is bound
     digestsOk: boolean; // every supplied expectation matched its OID
     error?: string;
     /** Why quoteOk is false, short enough for a badge. */
@@ -236,6 +236,7 @@ function AttestationRow({
                             quoteVerify={state.quoteVerify}
                             quoteVerifying={state.verifying}
                             quoteVerifyError={state.quoteVerifyError}
+                            sentChallenge={state.sentChallenge}
                             expectations={target.expectations}
                             loading={state.loading}
                             error={state.error}
@@ -276,9 +277,11 @@ function RowStatus({ summary }: { summary: RowSummary }) {
  * quote-signature validity AND every supplied expected digest matching its
  * OID extension. Exported for consumers that render their own status UI.
  *
- * quoteOk needs the attestation server's own answer for the report shown. A
- * missing answer is never a success: it is awaited (not ready) or it is a
- * failure with a reason.
+ * quoteOk needs the attestation server's own answer for the report shown, and
+ * that report bound to its connection by this browser's own calculation. A
+ * binding the service itself reports as false fails whatever the calculation
+ * says; one it does not report changes nothing. A missing answer is never a
+ * success: it is awaited (not ready) or it is a failure with a reason.
  */
 export function computeAttestationSummary(
     state: AttestationState,
@@ -297,12 +300,21 @@ export function computeAttestationSummary(
         reason = 'No quote';
     } else if (quote.is_mock) {
         reason = 'Mock quote';
+    } else if (
+        quote.report_data_verified === false
+        || quote.challenge_verified === false
+        || quote.deterministic_verified === false
+        || (state.quoteBinding && !(state.quoteBinding.status === 'match' && state.quoteBinding.ownContext))
+    ) {
+        reason = 'Quote not bound';
     } else if (state.quoteVerifyError || state.quoteCheckable === false) {
         reason = 'Signature not checked';
     } else if (!state.quoteVerify) {
         return pending;
     } else if (state.quoteVerify.success !== true) {
         reason = 'Quote failed';
+    } else if (!state.quoteBinding) {
+        return pending;
     }
     const quoteOk = !reason;
 
