@@ -244,12 +244,15 @@ export default function AdminUsersPage() {
 
     return (
         <div>
-            <div className="flex items-center justify-between mb-6">
+            <div className="flex items-center justify-between">
                 <h1 className="text-2xl font-semibold">Users</h1>
                 <span className="text-sm text-black/50 dark:text-white/50">
                     {users.length} user{users.length !== 1 ? 's' : ''}
                 </span>
             </div>
+            <p className="mt-1 mb-6 text-sm text-black/50 dark:text-white/50">
+                People who hold only a platform role and have never used the platform are not listed.
+            </p>
 
             {actionError && (
                 <div className="mb-4 p-3 rounded-lg bg-red-50 dark:bg-red-900/20 text-sm text-red-700 dark:text-red-300">
