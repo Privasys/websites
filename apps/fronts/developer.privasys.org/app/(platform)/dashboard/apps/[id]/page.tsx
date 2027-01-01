@@ -21,7 +21,7 @@ import { useSSE } from '~/lib/sse-context';
 import { AppDomains } from '~/components/app-domains';
 import { AppMaintenanceMessage } from '~/components/app-maintenance-message';
 import { useBalance } from '~/lib/use-balance';
-import { getApiBaseUrl } from '~/lib/api-base-url';
+import { getApiBaseUrl, isTestPortal } from '~/lib/api-base-url';
 import type { App, AppSurfaces, BuildJob, AppVersion, AppDeployment, Enclave, CachedImage } from '~/lib/types';
 import { DEPLOYMENT_STATUS_LABELS, DEPLOYMENT_STATUS_COLORS, CONTAINER_STATE_LABELS, CONTAINER_STATE_COLORS } from '~/lib/types';
 import { fetchInstanceSizes, FALLBACK_INSTANCE_SIZES, monthlyGBP } from '~/lib/instance-sizes';
@@ -707,10 +707,12 @@ function AttestationTab({ appId, app, token, deployments, versions }: { appId: s
     // Drives the attestation handshake against the developer-portal API,
     // which proxies to the enclave RA-TLS endpoint.
     const apiBase = getApiBaseUrl();
+    const acceptDevelopmentFleet = isTestPortal();
     const [state, actions] = useAttestation({
         attestUrl: `${apiBase}/api/v1/apps/${encodeURIComponent(appId)}/attest`,
         verifyQuoteUrl: `${apiBase}/api/v1/verify-quote`,
-        token
+        token,
+        acceptDevelopmentFleet
     });
 
     // Reset state when the user switches between deployments of the same app.
@@ -772,7 +774,11 @@ function AttestationTab({ appId, app, token, deployments, versions }: { appId: s
                 <AttestationResultView
                     result={state.result}
                     quoteVerify={state.quoteVerify}
+                    quoteVerifying={state.verifying}
+                    quoteVerifyError={state.quoteVerifyError}
                     sentChallenge={state.sentChallenge}
+                    acceptDevelopmentFleet={acceptDevelopmentFleet}
+                    expectations={{ appId: app.id.replace(/-/g, '') }}
                     loading={state.loading}
                     error={state.error}
                     onRefresh={() => void actions.inspect()}

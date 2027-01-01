@@ -34,13 +34,15 @@ export function AttestationTab({ connection }: { connection: ConnectionConfig })
         return tokenRef.current;
     }, [canMint]);
 
+    const acceptDevelopmentFleet = connection.env === 'development';
     const [state, actions] = useAttestation({
         attestUrl,
         verifyQuoteUrl,
         verifyQuoteToken,
         autoVerifyQuote: !!connection.attestationServerUrl,
         // Deep-linked (URL-driven) connections inspect immediately.
-        autoInspect: connection.autoInspect
+        autoInspect: connection.autoInspect,
+        acceptDevelopmentFleet
     });
 
     // Mint a token interactively (opens the Privasys.id sign-in) and re-verify.
@@ -109,6 +111,7 @@ export function AttestationTab({ connection }: { connection: ConnectionConfig })
                 result={state.result}
                 quoteVerify={state.quoteVerify}
                 sentChallenge={state.sentChallenge}
+                acceptDevelopmentFleet={acceptDevelopmentFleet}
                 quoteVerifying={state.verifying}
                 quoteVerifyError={state.quoteVerifyError}
                 onRefresh={() => void actions.inspect()}

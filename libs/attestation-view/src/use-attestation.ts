@@ -10,7 +10,11 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { AttestationMode, AttestationResult, QuoteVerifyResult } from './types';
+import { issuerOf, readCertificate, type Certificate } from './internal/certificate';
+import { PRIVASYS_OID, type AttestationExtension, type AttestationMode, type AttestationQuote, type AttestationResult, type QuoteVerifyResult } from './types';
+
+/** The longest wait for a token, for a report and for the quote check, each. */
+const ANSWER_LIMIT_MS = 20_000;
 
 /** Generate a 32-byte hex challenge using the Web Crypto API. */
 export function generateChallenge(): string {
@@ -40,23 +44,30 @@ export interface AttestationTarget {
     /** When true, automatically call verifyQuoteSignature() once a result
      *  with a raw quote arrives. Mirrors the developer-portal pattern. */
     autoVerifyQuote?: boolean;
+    /** Accept machines of the Privasys test platform as well. Off: production
+     *  only, and a report from the test platform fails. */
+    acceptDevelopmentFleet?: boolean;
 }
 
 export interface AttestationState {
     result: AttestationResult | null;
+    /** The attestation server's answer for the report: a success only when it
+     *  accepted every quote in it, the app's own included. */
     quoteVerify: QuoteVerifyResult | null;
     challenge: string;
     loading: boolean;
     verifying: boolean;
     error: string | null;
+    /** The last report request got no answer in time. */
+    unanswered?: boolean;
     quoteVerifyError: string | null;
     /** False when no attestation server is configured, so that no answer on
      *  the quote signature will ever come. */
     quoteCheckable?: boolean;
     /** The challenge this browser sent for the report shown, '' for none. */
     sentChallenge: string;
-    /** Whether the report shown is bound to its connection, as calculated in
-     *  this browser. Null while that is not known yet. */
+    /** What this browser found out about the report shown by itself. Null while
+     *  that is not known yet. */
     quoteBinding: QuoteBinding | null;
 }
 
@@ -88,6 +99,30 @@ async function resolveToken(
     return v || undefined;
 }
 
+class NoAnswer extends Error {}
+
+/** Runs `work` for at most the time limit. What it returns later is dropped. */
+async function inTime<T>(who: string, work: (_signal: AbortSignal) => Promise<T>): Promise<T> {
+    const stop = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const limit = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+            reject(new NoAnswer(`Not checked: no answer from ${who} within ${ANSWER_LIMIT_MS / 1000} seconds.`));
+            stop.abort();
+        }, ANSWER_LIMIT_MS);
+    });
+    try {
+        return await Promise.race([work(stop.signal), limit]);
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+/** The quotes of a report: the machine's, and the app's own when it has one. */
+function quotesOf(result: AttestationResult | null): string[] {
+    return [result?.quote?.raw_base64, result?.app_quote?.raw_base64].filter((raw): raw is string => Boolean(raw));
+}
+
 /**
  * useAttestation manages a single attestation handshake against a target
  * URL plus optional quote-signature verification via an attestation server.
@@ -106,6 +141,7 @@ export function useAttestation(target: AttestationTarget): [AttestationState, At
     const [loading, setLoading] = useState(false);
     const [verifying, setVerifying] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const [unanswered, setUnanswered] = useState(false);
     const [quoteVerifyError, setQuoteVerifyError] = useState<string | null>(null);
 
     // The token sources of the last render. A page may pass new functions on
@@ -133,6 +169,7 @@ export function useAttestation(target: AttestationTarget): [AttestationState, At
         const run = ++inspectRun.current;
         setLoading(true);
         setError(null);
+        setUnanswered(false);
         dropQuoteCheck();
         try {
             // An explicit override lets a caller attest with a just-generated
@@ -146,13 +183,15 @@ export function useAttestation(target: AttestationTarget): [AttestationState, At
                 ? `${target.attestUrl}${target.attestUrl.includes('?') ? '&' : '?'}challenge=${encodeURIComponent(trimmed)}`
                 : target.attestUrl;
             const headers: Record<string, string> = { Accept: 'application/json' };
-            const tokenValue = await resolveToken(tokens.current.attest);
+            const tokenValue = await inTime('the sign-in', () => resolveToken(tokens.current.attest));
             if (tokenValue) headers.Authorization = `Bearer ${tokenValue}`;
-            const res = await fetch(url, { headers });
-            if (!res.ok) {
-                throw new Error(`Attest request failed: ${res.status} ${res.statusText}`);
-            }
-            const data: AttestationResult = await res.json();
+            const data = await inTime('the attestation service', async (signal): Promise<AttestationResult> => {
+                const res = await fetch(url, { headers, signal });
+                if (!res.ok) {
+                    throw new Error(`Attest request failed: ${res.status} ${res.statusText}`);
+                }
+                return res.json();
+            });
             if (run !== inspectRun.current) return;
             dropQuoteCheck();
             resultRef.current = data;
@@ -160,6 +199,7 @@ export function useAttestation(target: AttestationTarget): [AttestationState, At
             setResultState(data);
         } catch (e) {
             if (run !== inspectRun.current) return;
+            setUnanswered(e instanceof NoAnswer);
             setError(e instanceof Error ? e.message : 'Attestation failed');
         } finally {
             if (run === inspectRun.current) setLoading(false);
@@ -167,8 +207,9 @@ export function useAttestation(target: AttestationTarget): [AttestationState, At
     }, [challenge, target.attestUrl, dropQuoteCheck]);
 
     const verifyQuoteSignature = useCallback(async () => {
-        const raw = resultRef.current?.quote?.raw_base64;
-        if (!raw || !target.verifyQuoteUrl) return;
+        const url = target.verifyQuoteUrl;
+        const quotes = quotesOf(resultRef.current);
+        if (!resultRef.current?.quote?.raw_base64 || !url) return;
         dropQuoteCheck();
         const run = verifyRun.current;
         setVerifying(true);
@@ -177,28 +218,30 @@ export function useAttestation(target: AttestationTarget): [AttestationState, At
                 'Accept': 'application/json',
                 'Content-Type': 'application/json'
             };
-            const tokenValue = await resolveToken(tokens.current.verify);
+            const tokenValue = await inTime('the sign-in', () => resolveToken(tokens.current.verify));
             if (tokenValue) headers.Authorization = `Bearer ${tokenValue}`;
-            const res = await fetch(target.verifyQuoteUrl, {
-                method: 'POST',
-                headers,
-                body: JSON.stringify({ quote: raw })
-            });
-            if (res.status === 401 || res.status === 403) {
-                // Distinguish "you are not signed in" from "your token broke":
-                // the attestation viewer is public, and an anonymous visitor
-                // never had a token to lose — telling them theirs is invalid
-                // reads as an error they caused.
-                throw new Error(tokenValue
-                    ? 'The attestation server rejected the request: token missing or invalid.'
-                    : 'Signature not checked: the attestation server requires a signed-in session. Your browser only checks that the quote belongs to this report; its measurements are proven once the signature is checked. Sign in to run that check.');
-            }
-            if (!res.ok) {
-                throw new Error(`Verify request failed: ${res.status} ${res.statusText}`);
-            }
-            const data: QuoteVerifyResult = await res.json();
+            const ask = async (raw: string, signal: AbortSignal): Promise<QuoteVerifyResult> => {
+                const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify({ quote: raw }), signal });
+                if (res.status === 401 || res.status === 403) {
+                    // Distinguish "you are not signed in" from "your token broke":
+                    // the attestation viewer is public, and an anonymous visitor
+                    // never had a token to lose — telling them theirs is invalid
+                    // reads as an error they caused.
+                    throw new Error(tokenValue
+                        ? 'The attestation server rejected the request: token missing or invalid.'
+                        : 'Signature not checked: the attestation server requires a signed-in session. Your browser only checks that the quote belongs to this report; its measurements are proven once the signature is checked. Sign in to run that check.');
+                }
+                if (!res.ok) {
+                    throw new Error(`Verify request failed: ${res.status} ${res.statusText}`);
+                }
+                return answerFor(raw, await res.json());
+            };
+            const answers = await inTime('the attestation server', (signal) => Promise.all(quotes.map((raw) => ask(raw, signal))));
             if (run !== verifyRun.current) return;
-            setQuoteVerify(data);
+            const refused = answers.findIndex((answer) => answer.success !== true);
+            setQuoteVerify(refused === 1
+                ? { ...answers[1], error: `The app's own quote: ${answers[1].error || 'verification failed'}` }
+                : answers[0]);
         } catch (e) {
             if (run !== verifyRun.current) return;
             setQuoteVerifyError(e instanceof Error ? e.message : 'Quote verification failed');
@@ -236,6 +279,7 @@ export function useAttestation(target: AttestationTarget): [AttestationState, At
         setSentChallenge('');
         setResultState(null);
         setError(null);
+        setUnanswered(false);
         setLoading(false);
     }, [dropQuoteCheck]);
 
@@ -264,22 +308,23 @@ export function useAttestation(target: AttestationTarget): [AttestationState, At
         void verifyQuoteSignature();
     }, [target.autoVerifyQuote, target.verifyQuoteUrl, verifyTokenKey, result, verifyQuoteSignature]);
 
-    // Calculate the binding of every report. The answer is kept with its
+    // Check every report in the browser. The answer is kept with its
     // report, so a late one never counts for another.
+    const acceptDevelopmentFleet = target.acceptDevelopmentFleet === true;
     useEffect(() => {
         if (!result) return;
         let current = true;
-        void checkQuoteBinding(result, sentChallenge).then((value) => {
+        void checkQuoteBinding(result, sentChallenge, acceptDevelopmentFleet).then((value) => {
             if (current) setBinding({ report: result, value });
         });
         return () => {
             current = false;
         };
-    }, [result, sentChallenge]);
+    }, [result, sentChallenge, acceptDevelopmentFleet]);
 
     return [
         {
-            result, quoteVerify, challenge, loading, verifying, error, quoteVerifyError,
+            result, quoteVerify, challenge, loading, verifying, error, unanswered, quoteVerifyError,
             quoteCheckable: Boolean(target.verifyQuoteUrl),
             sentChallenge,
             quoteBinding: binding && binding.report === result ? binding.value : null
@@ -386,37 +431,110 @@ export function attestationModeOf(result: AttestationResult): AttestationMode | 
 }
 
 export interface QuoteBinding {
+    /** 'match' only when every check below passed. */
     status: 'match' | 'mismatch' | 'error';
     computed?: string;
     actual?: string;
     /** False when the quote matches, but over a context the service chose: a
      *  challenge that is not 32 bytes long cannot be the context itself. */
     ownContext?: boolean;
+    /** Why it is not a match: short for a badge, and as a sentence. */
+    reason?: string;
+    problem?: string;
+    /** The app's own quote against its own certificate, when it has one. */
+    app?: { status: 'match' | 'mismatch' | 'error'; computed?: string; actual?: string };
+    /** The values of the certificate that carries the app's identity, by OID,
+     *  hex. Only set on a match: compare these, never the lists of the report. */
+    appValues?: ReadonlyMap<string, string>;
+}
+
+/** A check that failed: short for a badge, and as a sentence. */
+class Refused extends Error {
+    constructor(readonly reason: string, problem: string) {
+        super(problem);
+    }
 }
 
 /**
- * Calculates, from the quote itself, whether a report is bound to the
- * connection it was taken on and to the challenge this browser sent for it
- * ('' when it sent none). What the service says about the challenge it used is
- * compared, never used.
+ * Checks a report in the browser, as far as that needs no attestation server:
  *
- * The exporter value and the certificate key come from the service that made
- * the connection. A match therefore shows that the quote belongs to the
- * connection the service made, not to the visitor's own.
+ * - each quote is bound to the key in its own certificate, to the connection it
+ *   was taken on and to the challenge this browser sent ('' when it sent none);
+ * - each certificate was signed by the Privasys authority fixed in this code.
+ *   A quote covers only the key: the other values in a certificate count
+ *   because of that signature;
+ * - the values the report lists are the ones in the certificates;
+ * - the app's own quote and certificate are there, and both quotes come from
+ *   the same kind of machine.
+ *
+ * What the service says about the challenge it used is compared, never used.
+ * The exporter value comes from the service that made the connection. A match
+ * therefore shows that the quotes belong to the connections the service made,
+ * not to the visitor's own.
  */
-export async function checkQuoteBinding(result: AttestationResult, sentChallenge: string): Promise<QuoteBinding> {
-    const quote = result.quote;
-    const mode = attestationModeOf(result);
+export async function checkQuoteBinding(
+    result: AttestationResult,
+    sentChallenge: string,
+    acceptDevelopmentFleet = false
+): Promise<QuoteBinding> {
+    let machine: QuoteBinding = { status: 'error' };
+    let app: QuoteBinding['app'];
+    try {
+        const keySha256 = result.certificate?.public_key_sha256;
+        if (!keySha256) throw new Refused('No certificate', 'The report has no certificate, so nothing says whose quote it is.');
+        machine = await bindingOf(result, result.quote, keySha256, sentChallenge);
+        if (machine.status !== 'match') return machine;
+        const certificate = await checkedCertificate('The certificate', result.pem, result.extensions, acceptDevelopmentFleet);
+        if (await sha256Hex(certificate.publicKey) !== keySha256.toLowerCase()) {
+            throw new Refused('Certificate differs', 'The report names another key than the one in its certificate.');
+        }
+
+        let identity = certificate;
+        if (result.app_pem || result.app_quote || result.app_extensions?.length) {
+            if (!result.app_pem || !result.app_quote?.raw_base64) {
+                throw new Refused('App not checked', 'The app itself was not checked: its own quote or its certificate is missing.');
+            }
+            if (result.app_quote.is_mock) throw new Refused('Mock quote', 'The app\'s own quote is a mock.');
+            identity = await checkedCertificate(APP_CERTIFICATE, result.app_pem, result.app_extensions, acceptDevelopmentFleet);
+            app = await bindingOf(result, result.app_quote, await sha256Hex(identity.publicKey), sentChallenge);
+            if (app.status !== 'match') {
+                throw new Refused('Quote not bound', 'The app\'s own quote does not belong to the app\'s certificate and this request.');
+            }
+            if (machineOf(result.quote) !== machineOf(result.app_quote)) {
+                throw new Refused('Another machine', 'The app\'s own quote comes from a machine with other measurements than the one in this report.');
+            }
+        }
+        if (!identity.extensions.has(PRIVASYS_OID.APP_ID) || !identity.extensions.has(PRIVASYS_OID.APP_CODE_HASH)) {
+            throw new Refused('App not checked', 'The app itself was not checked: the certificate names no app.');
+        }
+        return { ...machine, app, appValues: identity.extensions };
+    } catch (e) {
+        const { reason, message } = e instanceof Refused ? e : new Refused('Not checked', 'This browser could not check the report.');
+        return { ...machine, status: 'error', reason, problem: message, app };
+    }
+}
+
+/** Whether one quote of a report is bound to this key and to the challenge. */
+async function bindingOf(
+    result: AttestationResult,
+    quote: AttestationQuote | null | undefined,
+    keySha256: string,
+    sentChallenge: string
+): Promise<QuoteBinding> {
+    const mode = quote ? attestationModeOf({ ...result, quote }) : undefined;
     const sent = sentChallenge.toLowerCase();
-    const actual = quote?.raw_base64 ? quoteReportData(quote.raw_base64) : undefined;
-    if (!quote || !mode || !actual) return { status: 'error' };
-    if (quote.report_data && quote.report_data.toLowerCase() !== actual) return { status: 'error' };
+    const own = quote?.raw_base64 ? readQuote(quote.raw_base64) : undefined;
+    if (!quote || !mode || !own) return { status: 'error' };
+    // A value the report names beside the quote is the one in the quote.
+    for (const name of QUOTE_VALUES) {
+        if (quote[name] && quote[name].toLowerCase() !== own[name]) return { status: 'error' };
+    }
     if (sent && (mode !== 'challenge' || result.challenge?.toLowerCase() !== sent)) return { status: 'error' };
     if (!sent && mode !== 'deterministic') return { status: 'error' };
     const ownContext = !sent || sent.length === CONTEXT_LEN * 2;
     const checked = await verifyReportData({
-        pubKeySha256Hex: result.certificate?.public_key_sha256 ?? '',
-        reportDataHex: actual,
+        pubKeySha256Hex: keySha256,
+        reportDataHex: own.report_data!,
         mode,
         quoteTime: quote.quote_time,
         contextHex: ownContext ? sent : quote.context,
@@ -426,20 +544,88 @@ export async function checkQuoteBinding(result: AttestationResult, sentChallenge
     return { ...checked, ownContext };
 }
 
-/** report_data as the quote carries it (hex): the bytes whose signature the
+/** Reads a certificate, requires a Privasys authority behind it, and compares
+ *  the values the report lists for it. */
+async function checkedCertificate(
+    name: string,
+    pem: string | undefined,
+    listed: AttestationExtension[] | undefined,
+    acceptDevelopmentFleet: boolean
+): Promise<Certificate> {
+    let certificate: Certificate;
+    try {
+        certificate = readCertificate(pem ?? '');
+    } catch {
+        throw new Refused('Certificate not valid', `${name} is missing or cannot be read.`);
+    }
+    const issuer = await issuerOf(certificate);
+    if (issuer === 'development' && !acceptDevelopmentFleet) {
+        throw new Refused('Test platform', `${name} belongs to the Privasys test platform, and this page accepts production only.`);
+    }
+    if (issuer === 'expired') throw new Refused('Certificate not valid', `${name} is not valid at this time. Check the clock of this device too.`);
+    if (issuer === 'unknown') throw new Refused('Certificate not valid', `${name} was not issued by Privasys.`);
+    const own = [...certificate.extensions].filter(([oid]) => oid.startsWith(PRIVASYS_ARC));
+    const values = new Map((listed ?? []).map((ext) => [ext.oid, ext.value_hex?.toLowerCase()]));
+    // The list of an app leaves out the values about its machine.
+    const required = name === APP_CERTIFICATE ? own.filter(([oid]) => /^[4-7]\./.test(oid.slice(PRIVASYS_ARC.length))) : own;
+    if (values.size !== (listed ?? []).length
+        || [...values].some(([oid, value]) => certificate.extensions.get(oid) !== value)
+        || required.some(([oid]) => !values.has(oid))) {
+        throw new Refused('Certificate differs', `The values listed in the report are not the ones in ${name.toLowerCase()}.`);
+    }
+    return certificate;
+}
+
+const PRIVASYS_ARC = '1.3.6.1.4.1.65230.';
+const APP_CERTIFICATE = 'The app\'s certificate';
+
+const QUOTE_VALUES = ['report_data', 'mr_td', 'rtmr0', 'rtmr1', 'rtmr2', 'rtmr3', 'mr_enclave', 'mr_signer'] as const;
+type QuoteValues = Partial<Record<(typeof QUOTE_VALUES)[number], string>>;
+
+/** The values in the quote itself (hex): the bytes whose signature the
  *  attestation server checks. SGX quotes v3 and TDX quotes v4. */
-function quoteReportData(rawBase64: string): string | undefined {
+function readQuote(rawBase64: string): QuoteValues | undefined {
     try {
         const raw = base64ToBytes(rawBase64);
         const head = new DataView(raw.buffer);
         const version = head.getUint16(0, true);
         const tee = head.getUint32(4, true);
-        const at = version === 3 && tee === 0 ? 368 : version === 4 && tee === 0x81 ? 568 : undefined;
-        if (at === undefined || raw.length < at + 64) return undefined;
-        return bytesToHex(raw.slice(at, at + 64));
+        const at = (from: number, length: number) => bytesToHex(raw.slice(from, from + length));
+        if (version === 3 && tee === 0 && raw.length >= 432) {
+            return { mr_enclave: at(112, 32), mr_signer: at(176, 32), report_data: at(368, 64) };
+        }
+        if (version === 4 && tee === 0x81 && raw.length >= 632) {
+            return {
+                mr_td: at(184, 48), rtmr0: at(376, 48), rtmr1: at(424, 48), rtmr2: at(472, 48), rtmr3: at(520, 48),
+                report_data: at(568, 64)
+            };
+        }
+        return undefined;
     } catch {
         return undefined;
     }
+}
+
+/** What tells one kind of machine from another. RTMR3 is left out: it changes
+ *  whenever an app starts on the machine. */
+function machineOf(quote: AttestationQuote | null | undefined): string {
+    const own = readQuote(quote?.raw_base64 ?? '');
+    return JSON.stringify([own?.mr_td, own?.rtmr0, own?.rtmr1, own?.rtmr2, own?.mr_enclave, own?.mr_signer]);
+}
+
+/** The server's answer, if it is one for this quote: a success must say OK and
+ *  name the measurement in the quote. */
+function answerFor(raw: string, answer: QuoteVerifyResult): QuoteVerifyResult {
+    if (answer?.success !== true) return { ...answer, success: false };
+    const own = readQuote(raw);
+    const named = own?.mr_td ? answer.mrtd : answer.mrenclave;
+    const measured = own?.mr_td ?? own?.mr_enclave;
+    if (answer.status === 'OK' && measured && named?.toLowerCase() === measured) return answer;
+    return { success: false, status: answer.status, error: 'The attestation server\'s answer does not belong to this quote.' };
+}
+
+async function sha256Hex(bytes: Uint8Array<ArrayBuffer>): Promise<string> {
+    return bytesToHex(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)));
 }
 
 function concat(a: Uint8Array, b: Uint8Array): Uint8Array<ArrayBuffer> {

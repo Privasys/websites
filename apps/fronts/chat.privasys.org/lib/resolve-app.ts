@@ -6,6 +6,16 @@
 export const API_BASE_URL =
     process.env.NEXT_PUBLIC_API_BASE_URL ?? 'https://api.developer.privasys.org';
 
+/** True on the test platform, whose machines have certificates of their own. */
+export const IS_TEST_PLATFORM = new URL(API_BASE_URL).hostname.endsWith('.test.privasys.org');
+
+/** The app id in a management attest URL, as the app's certificate states it
+ *  (undashed hex). Undefined when the URL names no app id. */
+export function certificateAppId(attestUrl?: string): string | undefined {
+    const id = /\/apps\/([0-9a-f-]{36})\/attest/i.exec(attestUrl ?? '')?.[1].replace(/-/g, '').toLowerCase();
+    return id?.length === 32 ? id : undefined;
+}
+
 export interface ResolvedApp {
     /** Management app id, the same value the enclave stamps on its RA-TLS leaf
      *  as OID 1.3.6.1.4.1.65230.4.1. Optional: an older management service does

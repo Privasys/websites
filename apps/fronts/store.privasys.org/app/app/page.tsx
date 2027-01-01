@@ -9,6 +9,7 @@ import {
     useAttestation
 } from '@privasys/attestation-view';
 import {
+    IS_TEST_PLATFORM,
     attestUrlFor,
     getPublicStatus,
     getStoreApp,
@@ -127,7 +128,8 @@ function Reproducibility({ app }: { app: StoreAppDetail }) {
 function LiveAttestation({ app }: { app: StoreAppDetail }) {
     const [state, actions] = useAttestation({
         attestUrl: attestUrlFor(app.id),
-        autoInspect: true
+        autoInspect: true,
+        acceptDevelopmentFleet: IS_TEST_PLATFORM
     });
     return (
         <section className='p-5 rounded-2xl border border-black/10 dark:border-white/10'>
@@ -144,6 +146,8 @@ function LiveAttestation({ app }: { app: StoreAppDetail }) {
                     result={state.result}
                     quoteVerify={state.quoteVerify}
                     sentChallenge={state.sentChallenge}
+                    acceptDevelopmentFleet={IS_TEST_PLATFORM}
+                    expectations={{ appId: app.id.replace(/-/g, '') }}
                     loading={state.loading}
                     error={state.error}
                     onRefresh={() => void actions.inspect()}

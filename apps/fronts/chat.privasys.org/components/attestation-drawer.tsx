@@ -1,6 +1,7 @@
 'use client';
 
 import { AttestationConnect, AttestationResultView, useAttestation } from '@privasys/attestation-view';
+import { IS_TEST_PLATFORM } from '~/lib/resolve-app';
 import type { Instance } from '~/lib/types';
 
 // Attestation drawer. Triggers a fresh attestation handshake
@@ -20,7 +21,8 @@ export function AttestationDrawer({
         attestUrl: `${instance.endpoint.replace(/\/$/, '')}/attest`,
         verifyQuoteUrl: instance.attestation_server
             ? `${instance.attestation_server.replace(/\/$/, '')}/verify-quote`
-            : undefined
+            : undefined,
+        acceptDevelopmentFleet: IS_TEST_PLATFORM
     });
 
     if (!open) return null;
@@ -46,6 +48,7 @@ export function AttestationDrawer({
                         result={state.result}
                         quoteVerify={state.quoteVerify}
                         sentChallenge={state.sentChallenge}
+                        acceptDevelopmentFleet={IS_TEST_PLATFORM}
                         loading={state.loading}
                         error={state.error}
                         onRefresh={() => void actions.inspect()}

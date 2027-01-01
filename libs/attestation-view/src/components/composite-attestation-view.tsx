@@ -39,6 +39,8 @@ export interface CompositeAttestationViewProps {
      *  identifier, while the attest URL takes the user's main session
      *  token. */
     verifyQuoteAuth?: () => Promise<string>;
+    /** Accept the Privasys test platform as well (see useAttestation). */
+    acceptDevelopmentFleet?: boolean;
     /** Called whenever the aggregate verification status changes.
      *  'verifying' while any row is still in flight; 'verified' when
      *  every row's quote AND digest checks pass; 'failed' otherwise. */
@@ -64,7 +66,7 @@ export interface AttestationSummary {
 // Back-compat internal alias.
 type RowSummary = AttestationSummary;
 
-export function CompositeAttestationView({ targets, autoInspect = true, attestToken, verifyQuoteAuth, onAggregateStatus }: CompositeAttestationViewProps) {
+export function CompositeAttestationView({ targets, autoInspect = true, attestToken, verifyQuoteAuth, acceptDevelopmentFleet, onAggregateStatus }: CompositeAttestationViewProps) {
     const [rows, setRows] = useState<Record<string, RowSummary>>({});
 
     const onRowSummary = useCallback((id: string, summary: RowSummary) => {
@@ -113,6 +115,7 @@ export function CompositeAttestationView({ targets, autoInspect = true, attestTo
                     autoInspect={autoInspect}
                     attestToken={attestToken}
                     verifyQuoteAuth={verifyQuoteAuth}
+                    acceptDevelopmentFleet={acceptDevelopmentFleet}
                     onSummary={s => onRowSummary(t.id, s)}
                 />
             ))}
@@ -157,12 +160,14 @@ function AttestationRow({
     autoInspect,
     attestToken,
     verifyQuoteAuth,
+    acceptDevelopmentFleet,
     onSummary
 }: {
     target: AttestationTargetConfig;
     autoInspect: boolean;
     attestToken?: string | (() => Promise<string>);
     verifyQuoteAuth?: () => Promise<string>;
+    acceptDevelopmentFleet?: boolean;
     onSummary: (_summary: RowSummary) => void;
 }) {
     const [state, actions] = useAttestation({
@@ -170,6 +175,7 @@ function AttestationRow({
         verifyQuoteUrl: target.verifyQuoteUrl,
         token: attestToken,
         verifyQuoteToken: verifyQuoteAuth,
+        acceptDevelopmentFleet,
         autoInspect: autoInspect && Boolean(target.attestUrl),
         autoVerifyQuote: autoInspect && Boolean(target.verifyQuoteUrl)
     });
@@ -237,6 +243,7 @@ function AttestationRow({
                             quoteVerifying={state.verifying}
                             quoteVerifyError={state.quoteVerifyError}
                             sentChallenge={state.sentChallenge}
+                            acceptDevelopmentFleet={acceptDevelopmentFleet}
                             expectations={target.expectations}
                             loading={state.loading}
                             error={state.error}
@@ -278,10 +285,13 @@ function RowStatus({ summary }: { summary: RowSummary }) {
  * OID extension. Exported for consumers that render their own status UI.
  *
  * quoteOk needs the attestation server's own answer for the report shown, and
- * that report bound to its connection by this browser's own calculation. A
+ * every check of checkQuoteBinding passed in this browser. A
  * binding the service itself reports as false fails whatever the calculation
  * says; one it does not report changes nothing. A missing answer is never a
  * success: it is awaited (not ready) or it is a failure with a reason.
+ *
+ * Without expectations the summary says that the report is genuine, not which
+ * app it is about: pass at least the app id wherever it is known.
  */
 export function computeAttestationSummary(
     state: AttestationState,
@@ -291,7 +301,7 @@ export function computeAttestationSummary(
     if (state.loading || state.verifying) return pending;
     // Also with an earlier report still shown: that report is not the answer
     // to the check that just failed.
-    if (state.error) return { ...pending, ready: true, error: state.error };
+    if (state.error) return { ...pending, ready: true, error: state.error, reason: state.unanswered ? 'Not checked' : undefined };
     if (!state.result) return pending;
 
     const quote = state.result.quote;
@@ -301,12 +311,13 @@ export function computeAttestationSummary(
     } else if (quote.is_mock) {
         reason = 'Mock quote';
     } else if (
-        quote.report_data_verified === false
-        || quote.challenge_verified === false
-        || quote.deterministic_verified === false
-        || (state.quoteBinding && !(state.quoteBinding.status === 'match' && state.quoteBinding.ownContext))
+        [quote, state.result.app_quote].some((q) => q?.report_data_verified === false
+            || q?.challenge_verified === false
+            || q?.deterministic_verified === false)
     ) {
         reason = 'Quote not bound';
+    } else if (state.quoteBinding && !(state.quoteBinding.status === 'match' && state.quoteBinding.ownContext)) {
+        reason = state.quoteBinding.reason ?? 'Quote not bound';
     } else if (state.quoteVerifyError || state.quoteCheckable === false) {
         reason = 'Signature not checked';
     } else if (!state.quoteVerify) {
@@ -320,35 +331,20 @@ export function computeAttestationSummary(
 
     let digestsOk = true;
     if (expectations) {
-        // A co-located container app presents its OWN leaf: its identity
-        // lands in `app_extensions`, while `extensions` carries the hosting
-        // enclave's (and is empty for some app types). Look the app's arc up
-        // in app_extensions FIRST, falling back to the enclave's — otherwise
-        // every co-located app reads as "digest mismatch" even when its
-        // digest matches exactly, which is what the expanded view already
-        // shows correctly (it renders app_extensions).
-        const appExts = state.result.app_extensions ?? [];
-        const exts = state.result.extensions ?? [];
-        const find = (list: Array<{ oid: string; value_hex?: string }>, oid: string) =>
-            list.find((e) => e.oid === oid)?.value_hex?.toLowerCase();
-        const get = (oid: string) => find(appExts, oid) ?? find(exts, oid);
-        const norm = (v?: string) => (v || '').toLowerCase().replace(/^0x/, '');
+        // The values of the app's own certificate, as this browser read and
+        // checked it. Never the lists beside it in the report, and never the
+        // machine's values in place of the app's.
+        const values = state.quoteBinding?.appValues;
+        const norm = (v?: string) => (v || '').toLowerCase().replace(/^(0x|sha256:)/, '');
         // RA-TLS v2 OID scheme: app code hash 4.2, app id 4.1, and the
         // app-registered AI model / tools digests under the 5.4.* arc.
-        const checks: Array<[string[], string | undefined]> = [
-            [[PRIVASYS_OID.APP_CODE_HASH], expectations.workloadImageDigest],
-            [[PRIVASYS_OID.MODEL_DIGEST], expectations.modelDigest],
-            [[PRIVASYS_OID.APP_ID], expectations.appId],
-            [[PRIVASYS_OID.TOOLS_DIGEST], expectations.toolsDigest]
+        const checks: Array<[string, string | undefined]> = [
+            [PRIVASYS_OID.APP_CODE_HASH, expectations.workloadImageDigest],
+            [PRIVASYS_OID.MODEL_DIGEST, expectations.modelDigest],
+            [PRIVASYS_OID.APP_ID, expectations.appId],
+            [PRIVASYS_OID.TOOLS_DIGEST, expectations.toolsDigest]
         ];
-        for (const [oids, want] of checks) {
-            if (!want) continue;
-            const have = oids.map(get).find(Boolean);
-            if (!have || have !== norm(want)) {
-                digestsOk = false;
-                break;
-            }
-        }
+        digestsOk = checks.every(([oid, want]) => !want || values?.get(oid) === norm(want));
     }
     return { ready: true, quoteOk, digestsOk, reason };
 }

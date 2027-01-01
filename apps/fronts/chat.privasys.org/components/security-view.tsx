@@ -12,7 +12,7 @@ import type {
 } from '@privasys/attestation-view';
 import type { Instance } from '~/lib/types';
 import { useAuth } from '~/lib/privasys-auth';
-import { API_BASE_URL } from '~/lib/resolve-app';
+import { API_BASE_URL, IS_TEST_PLATFORM, certificateAppId } from '~/lib/resolve-app';
 
 // Full-pane Security view rendered inside the chat shell.
 //
@@ -39,14 +39,12 @@ export function SecurityView({
         ? `${instance.attestation_server.replace(/\/$/, '')}/verify-quote`
         : undefined;
 
-    const aiExpectations: AttestationExpectations | undefined = instance.loaded_model?.digest
-        ? {
-            modelDigest: instance.loaded_model.digest,
-            labels: {
-                modelDigest: `matches expected model "${instance.loaded_model.label ?? instance.loaded_model.name}"`
-            }
-        }
-        : undefined;
+    const model = instance.loaded_model;
+    const aiExpectations: AttestationExpectations = {
+        appId: certificateAppId(instance.attest_url),
+        modelDigest: model?.digest,
+        labels: model ? { modelDigest: `matches expected model "${model.label ?? model.name}"` } : undefined
+    };
 
     return (
         <div className='flex flex-1 flex-col overflow-y-auto'>
@@ -102,16 +100,17 @@ function AIAttestation({
         verifyQuoteUrl,
         verifyQuoteToken: verifyQuoteAuth,
         autoInspect: Boolean(attestUrl),
-        autoVerifyQuote: Boolean(verifyQuoteUrl)
+        autoVerifyQuote: Boolean(verifyQuoteUrl),
+        acceptDevelopmentFleet: IS_TEST_PLATFORM
     });
 
-    const { ready, quoteOk } = computeAttestationSummary(state, undefined);
+    const { ready, quoteOk, digestsOk } = computeAttestationSummary(state, expectations);
     React.useEffect(() => {
         if (!onStatus) return;
         if (!attestUrl) { onStatus('failed'); return; }
         if (!ready) { onStatus('verifying'); return; }
-        onStatus(quoteOk ? 'verified' : 'failed');
-    }, [onStatus, attestUrl, ready, quoteOk]);
+        onStatus(quoteOk && digestsOk ? 'verified' : 'failed');
+    }, [onStatus, attestUrl, ready, quoteOk, digestsOk]);
 
     if (!attestUrl) {
         return (
@@ -151,6 +150,7 @@ function AIAttestation({
             result={state.result}
             quoteVerify={state.quoteVerify}
             sentChallenge={state.sentChallenge}
+            acceptDevelopmentFleet={IS_TEST_PLATFORM}
             quoteVerifying={state.verifying}
             quoteVerifyError={state.quoteVerifyError}
             expectations={expectations}

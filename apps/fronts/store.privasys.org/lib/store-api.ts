@@ -5,6 +5,9 @@ export const API_BASE = (
     process.env.NEXT_PUBLIC_API_BASE_URL ?? 'https://api.developer.privasys.org'
 ).replace(/\/$/, '');
 
+/** True on the test platform, whose machines have certificates of their own. */
+export const IS_TEST_PLATFORM = new URL(API_BASE).hostname.endsWith('.test.privasys.org');
+
 export interface StoreAppSummary {
     slug: string;
     name: string;
@@ -82,7 +85,7 @@ export function attestUrlFor(appId: string): string {
 // Its public data allows any origin, so the store reads it directly.
 export const STATUS_BASE = (
     process.env.NEXT_PUBLIC_STATUS_BASE_URL ??
-    (/\.test\.|api-test\./.test(API_BASE)
+    (IS_TEST_PLATFORM
         ? 'https://platform-monitoring.apps.test.privasys.org'
         : 'https://status.privasys.org')
 ).replace(/\/$/, '');

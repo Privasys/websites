@@ -1,12 +1,14 @@
-import { afterEach, beforeEach, describe, expect, it } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { act, type ReactElement } from 'react';
-import { createHash, webcrypto } from 'node:crypto';
+import { createHash, webcrypto, X509Certificate } from 'node:crypto';
 import { createRoot, type Root } from 'react-dom/client';
 import { AttestationResultView } from './components/attestation-result-view';
 import { attestationStatusOf } from './components/badge';
 import { computeAttestationSummary } from './components/composite-attestation-view';
 import type { AttestationResult, QuoteVerifyResult } from './types';
+import * as privasysAnchors from './internal/anchors';
 import { checkQuoteBinding, useAttestation, type AttestationActions, type AttestationState } from './use-attestation';
+import { DEVELOPMENT, IMPOSTOR, PRODUCTION, certificate, keySha256, newKey, type Authority } from '../test/certificates';
 
 Object.defineProperty(globalThis.crypto, 'subtle', { value: webcrypto.subtle });
 
@@ -24,51 +26,78 @@ const render = (element: ReactElement): HTMLElement => {
 };
 
 const sha = (kind: string, ...parts: Uint8Array[]) => createHash(kind).update(Buffer.concat(parts)).digest();
-const KEY = sha('sha256', Buffer.from('key'));
+const MACHINE = newKey();
+const APP = newKey();
+const KEY = Buffer.from(keySha256(MACHINE), 'hex');
+const ARC = '1.3.6.1.4.1.65230.';
+const OS = { [ARC + '1.1']: '11'.repeat(32), [ARC + '2.1']: '21'.repeat(32) };
+const IDENTITY = { [ARC + '4.1']: 'a1'.repeat(16), [ARC + '4.2']: 'c0'.repeat(32), [ARC + '5.4.5']: 'd0'.repeat(32) };
+const listOf = (values: Record<string, string>) => Object.entries(values).map(([oid, value_hex]) => ({ oid, label: oid, value_hex }));
 const HCTX = Buffer.alloc(32, 7);
 const SENT = 'ab'.repeat(32);
 
 /** A report as the service sends it, bound to the challenge and honest unless
- *  `change` says otherwise. `tag` tells one quote from another. */
-type Shape = { challenge?: string; sgx?: boolean; gpu?: Buffer; quote?: Record<string, unknown>; over?: Record<string, unknown> };
-const report = (tag?: string, mock = false, { challenge = SENT, sgx = false, gpu, quote = {}, over = {} }: Shape = {}) => {
+ *  `change` says otherwise. `tag` tells one quote from another. The machine's
+ *  certificate names the app itself; with `app` the app has its own quote
+ *  (tagged 'app'), certificate and list, like every app on the platform. */
+type Shape = {
+    challenge?: string; sgx?: boolean; gpu?: Buffer; quote?: Record<string, unknown>; over?: Record<string, unknown>;
+    app?: boolean | { quote?: Record<string, unknown>; measured?: number; rtmr3?: number; hctx?: number; by?: Authority; values?: Record<string, string>; listed?: Record<string, string> };
+};
+const report = (tag?: string, mock = false, { challenge = SENT, sgx = false, gpu, quote = {}, over = {}, app }: Shape = {}) => {
     const time = '2027-01-01T10:00Z';
     const context = challenge.length === 64 ? Buffer.from(challenge, 'hex') : Buffer.alloc(32, 9);
-    const bound = challenge ? [context, HCTX] : [Buffer.from(time)];
-    const data = sha('sha512', KEY, ...bound, ...(gpu ? [sha('sha256', gpu)] : []));
-    const raw = Buffer.alloc(700);
-    raw.writeUInt16LE(sgx ? 3 : 4, 0);
-    raw.writeUInt32LE(sgx ? 0 : 0x81, 4);
-    data.copy(raw, sgx ? 368 : 568);
-    raw.write(tag ?? '', 650);
+    const quoteOf = (key: Buffer, label: string, hctx = HCTX, measured = 0, rtmr3 = 0) => {
+        const bound = challenge ? [context, hctx] : [Buffer.from(time)];
+        const data = sha('sha512', key, ...bound, ...(gpu ? [sha('sha256', gpu)] : []));
+        const raw = Buffer.alloc(700);
+        raw.writeUInt16LE(sgx ? 3 : 4, 0);
+        raw.writeUInt32LE(sgx ? 0 : 0x81, 4);
+        raw[sgx ? 112 : 184] = measured;
+        if (!sgx) raw[520] = rtmr3;
+        data.copy(raw, sgx ? 368 : 568);
+        raw.write(label, 650);
+        return {
+            type: sgx ? 'SGX Quote' : 'TDX Quote',
+            raw_base64: label && raw.toString('base64'),
+            is_mock: mock,
+            report_data: data.toString('hex'),
+            attestation: challenge ? 'challenge' : 'deterministic',
+            quote_time: time,
+            ...(challenge ? { context: context.toString('hex'), hctx: hctx.toString('base64') } : {}),
+            ...(gpu ? { gpu_evidence_base64: gpu.toString('base64') } : {})
+        };
+    };
+    const main = app ? OS : { ...OS, ...IDENTITY };
+    const own = typeof app === 'object' ? app : {};
+    const values = own.values ?? IDENTITY;
     return {
         challenge_mode: Boolean(challenge),
         challenge: challenge || undefined,
         tls: { version: 'TLS 1.3', cipher_suite: 'x' },
         certificate: { public_key_sha256: KEY.toString('hex') },
-        extensions: [],
-        quote: tag === undefined ? undefined : {
-            type: sgx ? 'SGX Quote' : 'TDX Quote',
-            raw_base64: tag && raw.toString('base64'),
-            is_mock: mock,
-            report_data: data.toString('hex'),
-            attestation: challenge ? 'challenge' : 'deterministic',
-            quote_time: time,
-            ...(challenge ? { context: context.toString('hex'), hctx: HCTX.toString('base64') } : {}),
-            ...(gpu ? { gpu_evidence_base64: gpu.toString('base64') } : {}),
-            ...quote
-        },
+        pem: certificate(PRODUCTION, MACHINE, main),
+        extensions: listOf(main),
+        quote: tag === undefined ? undefined : { ...quoteOf(KEY, tag), ...quote },
+        ...(app ? {
+            app_pem: certificate(own.by ?? PRODUCTION, APP, { ...values, [ARC + '1.3']: '13' }),
+            app_extensions: listOf(own.listed ?? values),
+            app_quote: {
+                ...quoteOf(Buffer.from(keySha256(APP), 'hex'), 'app', Buffer.alloc(32, own.hctx ?? 8), own.measured, own.rtmr3),
+                ...own.quote
+            }
+        } : {}),
         ...over
     } as unknown as AttestationResult;
 };
 const tagOf = (raw?: string) => Buffer.from(raw ?? '', 'base64').toString('latin1').slice(650).replace(/\0/g, '');
-const yes: QuoteVerifyResult = { success: true, status: 'OK' };
+const yes: QuoteVerifyResult = { success: true, status: 'OK', mrtd: '00'.repeat(48) };
 const no: QuoteVerifyResult = { success: false, status: 'ERROR' };
 
 const idle: AttestationState = {
     result: null, quoteVerify: null, challenge: '', loading: false, verifying: false,
     error: null, quoteVerifyError: null, quoteCheckable: true,
-    sentChallenge: SENT, quoteBinding: { status: 'match', ownContext: true }
+    sentChallenge: SENT, quoteBinding: { status: 'match', ownContext: true, appValues: new Map(Object.entries(IDENTITY)) }
 };
 const statusOf = (s: Partial<AttestationState>, expectations?: { appId: string }) =>
     attestationStatusOf(computeAttestationSummary({ ...idle, ...s }, expectations), true);
@@ -85,6 +114,9 @@ describe('the badge', () => {
         ['a mock comes with a success', { result: report('q', true), quoteVerify: yes }, 'Mock quote'],
         ['a new check failed over an earlier report', { result: report('q'), error: 'down' }, 'Attestation error'],
         ['the first check failed', { error: 'down' }, 'Attestation error'],
+        ['a check got no answer', { error: 'Not checked: no answer', unanswered: true }, 'Not checked'],
+        ['a check in the browser failed', { result: report('q'), quoteVerify: yes, quoteBinding: { status: 'error', reason: 'App not checked' } }, 'App not checked'],
+        ['the service says the app\'s quote is not bound', { result: report('q', false, { app: { quote: { report_data_verified: false } } }), quoteVerify: yes }, 'Quote not bound'],
         ['the server refused the check', { result: report('q'), quoteVerifyError: 'sign in' }, 'Signature not checked'],
         ['no server is configured', { result: report('q'), quoteCheckable: false }, 'Signature not checked'],
         ['the quote does not match', { result: report('q'), quoteVerify: yes, quoteBinding: { status: 'mismatch', ownContext: true } }, 'Quote not bound'],
@@ -113,6 +145,13 @@ describe('the badge', () => {
     it('fails on a digest that does not match', () => {
         expect(statusOf({ result: report('q'), quoteVerify: yes }, { appId: 'aa' }))
             .toEqual({ status: 'failed', reason: 'Digest mismatch' });
+        expect(statusOf({ result: report('q'), quoteVerify: yes }, { appId: IDENTITY[ARC + '4.1'] }).status).toBe('verified');
+    });
+
+    it('compares the values of the certificate, never the lists beside it', () => {
+        const other = 'bb'.repeat(16);
+        const result = report('q', false, { app: { listed: { [ARC + '4.1']: other } }, over: { extensions: listOf({ [ARC + '4.1']: other }) } });
+        expect(statusOf({ result, quoteVerify: yes }, { appId: other }).reason).toBe('Digest mismatch');
     });
 });
 
@@ -145,6 +184,86 @@ describe('the binding', () => {
     ];
     it.each(cases.map(([name, want, shape, sent]) => [name, want, shape, sent ?? shape.challenge ?? SENT] as const))('%s: %s', async (_name, want, shape, sent) => {
         expect(await of(shape, sent)).toBe(want);
+    });
+});
+
+describe('the certificates and the app\'s own quote', () => {
+    const reasonOf = async (shape: Shape, acceptTest = false) => {
+        const checked = await checkQuoteBinding(report('q', false, shape), shape.challenge ?? SENT, acceptTest);
+        return checked.status === 'match' ? 'match' : checked.reason;
+    };
+    const identity = (change: Record<string, string>) => ({ ...IDENTITY, ...change });
+    const without = (oid: string) => Object.fromEntries(Object.entries(IDENTITY).filter(([own]) => own !== ARC + oid));
+    const main = { ...OS, ...IDENTITY };
+    const pem = (by: Authority, key = MACHINE, options = {}) => ({ over: { pem: certificate(by, key, main, options) } });
+
+    const cases: Array<[string, string, Shape]> = [
+        ['an app with its own quote and certificate', 'match', { app: true }],
+        ['the same on SGX', 'match', { app: true, sgx: true }],
+        ['the same with GPU evidence', 'match', { app: true, gpu: Buffer.from('gpu') }],
+        ['the same without a challenge', 'match', { app: true, challenge: '' }],
+        ['an app that started in between, on the same machine', 'match', { app: { rtmr3: 1 } }],
+        ['no quote of the app', 'App not checked', { app: { quote: { raw_base64: undefined } } }],
+        ['no certificate of the app', 'App not checked', { app: true, over: { app_pem: undefined } }],
+        ['only a list of the app', 'App not checked', { app: true, over: { app_pem: undefined, app_quote: undefined } }],
+        ['no app at all', 'App not checked', { app: true, over: { app_pem: undefined, app_quote: undefined, app_extensions: undefined } }],
+        ['an app certificate without the app id', 'App not checked', { app: { values: without('4.1') } }],
+        ['an app certificate without the code hash', 'App not checked', { app: { values: without('4.2') } }],
+        ['the machine\'s quote in place of the app\'s', 'Quote not bound', { app: true, over: { app_quote: report('q').quote } }],
+        ['the exporter value of the other connection', 'Quote not bound', { app: { quote: { hctx: HCTX.toString('base64') } } }],
+        ['a mock quote of the app', 'Mock quote', { app: { quote: { is_mock: true } } }],
+        ['the app on another kind of machine', 'Another machine', { app: { measured: 1 } }],
+        ['another app id in the list', 'Certificate differs', { app: { listed: identity({ [ARC + '4.1']: 'b1'.repeat(16) }) } }],
+        ['another code hash in the list', 'Certificate differs', { app: { listed: identity({ [ARC + '4.2']: 'b1'.repeat(32) }) } }],
+        ['a value added to the list', 'Certificate differs', { app: { listed: identity({ [ARC + '5.4.7']: '00' }) } }],
+        ['a value left out of the list', 'Certificate differs', { app: { listed: without('4.1') } }],
+        ['another value in the machine\'s list', 'Certificate differs', { over: { extensions: listOf({ ...main, [ARC + '1.1']: '00' }) } }],
+        ['another key in the certificate than the one named', 'Certificate differs', pem(PRODUCTION, APP)],
+        ['a certificate by somebody else with the same name', 'Certificate not valid', pem(IMPOSTOR)],
+        ['an app certificate by somebody else around the same key', 'Certificate not valid', { app: { by: IMPOSTOR } }],
+        ['a certificate that ended', 'Certificate not valid', pem(PRODUCTION, MACHINE, { to: -600_000 })],
+        ['a certificate that has not begun', 'Certificate not valid', pem(PRODUCTION, MACHINE, { from: 600_000 })],
+        ['a certificate with an unknown critical value', 'Certificate not valid', pem(PRODUCTION, MACHINE, { critical: true })],
+        ['a certificate with a value twice', 'Certificate not valid', pem(PRODUCTION, MACHINE, { twice: true })],
+        ['two certificates', 'Certificate not valid', { over: { pem: certificate(PRODUCTION, MACHINE, main).repeat(2) } }],
+        ['a text that is no certificate', 'Certificate not valid', { over: { pem: 'x' } }],
+        ['no certificate', 'No certificate', { over: { certificate: undefined } }],
+        ['a machine of the test platform', 'Test platform', pem(DEVELOPMENT)],
+        ['an app of the test platform', 'Test platform', { app: { by: DEVELOPMENT } }]
+    ];
+    it.each(cases)('%s: %s', async (_name, want, shape) => {
+        expect(await reasonOf(shape)).toBe(want);
+    });
+
+    it('trusts the Privasys authorities, by key', () => {
+        const fingerprint = (pem: string) => createHash('sha256').update(new X509Certificate(pem).raw).digest('hex');
+        expect(privasysAnchors.PRODUCTION_ANCHORS.map(fingerprint)).toEqual(['d716dee7cf4b779c2cc8d4ee3496f40edb4ace1bc114dc304f6152333fb372a4']);
+        expect(privasysAnchors.DEVELOPMENT_ANCHORS.map(fingerprint)).toEqual(['cd86514f1aeade29d1121f44bcf21650c6a9a9d1e203606f69865b1e2149009b']);
+    });
+
+    it('refuses a certificate whose content was changed after it was signed', async () => {
+        const honest = certificate(PRODUCTION, MACHINE, main);
+        const bytes = Buffer.from(honest.replace(/-----[A-Z ]+-----/g, ''), 'base64');
+        const at = bytes.indexOf(Buffer.from(IDENTITY[ARC + '4.1'], 'hex'));
+        bytes[at] ^= 1;
+        const changed = '-----BEGIN CERTIFICATE-----\n' + bytes.toString('base64') + '\n-----END CERTIFICATE-----';
+        const listed = listOf({ ...main, [ARC + '4.1']: 'a0' + 'a1'.repeat(15) });
+        expect(await reasonOf({ over: { pem: changed, extensions: listed } })).toBe('Certificate not valid');
+    });
+
+    it('accepts the test platform, and still production, only when asked to', async () => {
+        expect(await reasonOf(pem(DEVELOPMENT), true)).toBe('match');
+        expect(await reasonOf({}, true)).toBe('match');
+        expect(await reasonOf(pem(IMPOSTOR), true)).toBe('Certificate not valid');
+    });
+
+    it('hands out the values of the app\'s certificate, and only on a match', async () => {
+        expect((await checkQuoteBinding(report('q', false, { app: true }), SENT)).appValues?.get(ARC + '4.1')).toBe(IDENTITY[ARC + '4.1']);
+        expect((await checkQuoteBinding(report('q', false, { app: { measured: 1 } }), SENT)).appValues).toBeUndefined();
+    });
+
+    it.each(['mr_td', 'rtmr1', 'report_data'])('refuses a report that names another %s than its quote', async (field) => {
+        expect((await checkQuoteBinding(report('q', false, { quote: { [field]: 'ff' } }), SENT)).status).toBe('error');
     });
 });
 
@@ -318,6 +437,102 @@ describe('the badge over real requests', () => {
     });
 });
 
+describe('the app\'s own quote over real requests', () => {
+    it('is verified only when the server accepted both quotes', async () => {
+        const { now } = start();
+        await attest(0, 'a', false, { app: true });
+        const [machine, app] = [await call(1), await call(2)];
+        expect([machine, app].map((c) => tagOf(JSON.parse(c.body).quote))).toEqual(['a', 'app']);
+        await machine.answer(200, yes);
+        expect(now().badge.status).toBe('verifying');
+        await app.answer(200, yes);
+        expect(now().badge.status).toBe('verified');
+    });
+
+    it.each([['the machine\'s', 1], ['the app\'s', 2]])('fails when the server refuses %s quote', async (_name, refused) => {
+        const { now } = start();
+        await attest(0, 'a', false, { app: true });
+        for (const n of [1, 2]) await (await call(n)).answer(200, n === refused ? no : yes);
+        expect(now().badge).toEqual({ status: 'failed', reason: 'Quote failed' });
+    });
+});
+
+describe('the server\'s answer', () => {
+    const answers: Array<[string, unknown]> = [
+        ['names another measurement', { ...yes, mrtd: '11'.repeat(48) }],
+        ['names no measurement', { success: true, status: 'OK' }],
+        ['names the one of the other kind of machine', { success: true, status: 'OK', mrenclave: '00'.repeat(48) }],
+        ['has no status', { ...yes, status: undefined }],
+        ['has another status', { ...yes, status: 'PARTIAL' }],
+        ['is empty', null]
+    ];
+    it.each(answers)('does not count when it %s', async (_name, answer) => {
+        const { now } = start();
+        await attest(0, 'a');
+        await (await call(1)).answer(200, answer);
+        expect(now().badge).toEqual({ status: 'failed', reason: 'Quote failed' });
+    });
+
+    it('counts for an SGX quote by its own measurement', async () => {
+        const { now } = start();
+        await attest(0, 'a', false, { sgx: true });
+        await (await call(1)).answer(200, { success: true, status: 'OK', mrenclave: '00'.repeat(32) });
+        expect(now().badge.status).toBe('verified');
+    });
+});
+
+describe('without an answer', () => {
+    const wait = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+    beforeEach(() => { jest.useFakeTimers(); });
+    afterEach(() => { jest.useRealTimers(); });
+
+    it('says after 20 seconds that the report was not checked, and a refresh works', async () => {
+        const { now } = start();
+        await wait(19_000);
+        expect(now().badge.status).toBe('verifying');
+        await wait(1_000);
+        expect(now().badge).toEqual({ status: 'failed', reason: 'Not checked' });
+        expect(now().state.error).toContain('no answer from the attestation service');
+        const late = calls[0];
+        jest.useRealTimers();
+        await late.answer(200, report('late'));
+        expect(now().state.result).toBeNull();
+        act(() => void now().actions.inspect());
+        await attest(1, 'b');
+        await (await call(2)).answer(200, yes);
+        expect(now().badge.status).toBe('verified');
+    });
+
+    it('says after 20 seconds that the signature was not checked, and a late answer does not count', async () => {
+        const { now } = start();
+        const first = await call(0);
+        const challenge = new URL(first.url).searchParams.get('challenge')!;
+        const answered = first.answer(200, report('a', false, { challenge }));
+        await wait(20);
+        await answered;
+        expect(calls).toHaveLength(2);
+        await wait(20_000);
+        expect(now().badge).toEqual({ status: 'failed', reason: 'Signature not checked' });
+        expect(now().state.quoteVerifyError).toContain('no answer from the attestation server');
+        jest.useRealTimers();
+        await calls[1].answer(200, yes);
+        expect(now().badge.status).toBe('failed');
+    });
+
+    it('does not wait longer for a token', async () => {
+        const { now } = start('https://as/verify', () => () => new Promise<string>(() => {}));
+        const first = await call(0);
+        const challenge = new URL(first.url).searchParams.get('challenge')!;
+        const answered = first.answer(200, report('a', false, { challenge }));
+        await wait(20);
+        await answered;
+        await wait(20_000);
+        expect(calls).toHaveLength(1);
+        expect(now().badge).toEqual({ status: 'failed', reason: 'Signature not checked' });
+        expect(now().state.quoteVerifyError).toContain('no answer from the sign-in');
+    });
+});
+
 describe('the full report', () => {
     const text = (props: Partial<Parameters<typeof AttestationResultView>[0]>) =>
         render(<AttestationResultView result={report('q')} sentChallenge={SENT} {...props} />).textContent ?? '';
@@ -357,6 +572,32 @@ describe('the full report', () => {
         expect(box.className).not.toContain('emerald');
         expect(box.textContent).toContain('The service chose the context');
         expect(box.textContent).not.toMatch(/binding verified|you chose|using your challenge/);
+    });
+
+    it('shows what there is, and the reason, when the certificate is missing', async () => {
+        const shown = (await settled(SENT, { over: { certificate: undefined, tls: undefined } })).textContent;
+        expect(shown).toContain('This report is not verified. The report has no certificate');
+        expect(shown).toContain('TDX Quote');
+    });
+
+    it('marks nothing as matching once a check in the browser failed', async () => {
+        const show = async (shape: Shape) => {
+            const box = render(<AttestationResultView
+                result={report('q', false, shape)} sentChallenge={SENT} expectations={{ appId: IDENTITY[ARC + '4.1'] }}
+            />);
+            await act(async () => { await new Promise((done) => setTimeout(done, 20)); });
+            return box.textContent;
+        };
+        const os_release = { url: 'https://x', tag: 'v1', status: 'verified' };
+        const quote = { mr_td: '00'.repeat(48), rtmr1: '00'.repeat(48) };
+        const good = await show({ app: true, quote, over: { os_release } });
+        expect(good).toContain('matches expected app identity');
+        expect(good).toContain('Measurements match');
+        expect(good).toContain('Workload TDX Quote');
+        expect(good).not.toContain('not verified');
+        const bad = await show({ app: { measured: 1 }, quote, over: { os_release } });
+        expect(bad).toContain('This report is not verified. The app\'s own quote comes from a machine with other measurements');
+        expect(bad).not.toMatch(/matches expected|Measurements match|binding verified/);
     });
 
     it('says when the last check failed and the report is an earlier one', () => {

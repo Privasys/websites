@@ -13,20 +13,21 @@ import type {
 } from '../types';
 import { PRIVASYS_OID, TEXT_OIDS } from '../types';
 import { hexToPrintableText } from '../internal/use-copy';
-import { attestationModeOf, checkQuoteBinding } from '../use-attestation';
+import { attestationModeOf, checkQuoteBinding, type QuoteBinding } from '../use-attestation';
 import { FieldRow } from './field-row';
 import { Badge } from './badge';
 
 // Read-only renderer for an AttestationResult.
 //
 // Sections rendered (in order):
-//   1. Challenge-mode banner (only when result.challenge_mode)
+//   1. Why the report cannot be trusted, when a check in the browser failed,
+//      and the challenge-mode banner (only when result.challenge_mode)
 //   2. TLS connection summary
 //   3. x.509 certificate fields
 //   4. Attestation quote fields (with the RA-TLS v2 report_data recipe
 //      reproduced in the browser, in both deterministic and challenge mode)
 //   5. Platform OID extensions
-//   6. Workload OID extensions (if app_extensions present)
+//   6. Workload quote and OID extensions (if present)
 //
 // RTMR event-log replay verification is intentionally out of scope
 // here - it lives in a separate component (RtmrVerifier) in the
@@ -83,6 +84,7 @@ export function AttestationResultView({
     quoteVerifying,
     quoteVerifyError,
     sentChallenge,
+    acceptDevelopmentFleet = false,
     expectations,
     onRefresh,
     onReset,
@@ -105,6 +107,8 @@ export function AttestationResultView({
     /** The challenge this browser sent for the report (`state.sentChallenge`),
      *  '' for none. Never the one the service sends back. */
     sentChallenge: string;
+    /** Accept the Privasys test platform as well (see useAttestation). */
+    acceptDevelopmentFleet?: boolean;
     /** Optional expected hash values; when provided the matching
      *  workload extension rows render a green/red verification badge. */
     expectations?: AttestationExpectations;
@@ -135,7 +139,9 @@ export function AttestationResultView({
      *  placeholder so users know what to substitute. */
     verifyQuoteUrl?: string;
 }) {
-    const reportDataCheck = useReportDataCheck(result, sentChallenge);
+    const binding = useBinding(result, sentChallenge, acceptDevelopmentFleet);
+    const reportDataCheck = reportDataCheckOf(result.quote, binding);
+    const refused = binding?.status === 'error';
     const showChallengeEditor = challenge != null && (onChallengeChange || onRegenerateChallenge);
 
     return (
@@ -143,6 +149,14 @@ export function AttestationResultView({
             {error && !loading && (
                 <div role='alert' className='rounded-xl border border-red-200/50 bg-red-50/40 p-4 text-sm text-red-700 dark:border-red-500/20 dark:bg-red-900/10 dark:text-red-300'>
                     <strong>The last check failed.</strong> {error} The report below is from an earlier check.
+                </div>
+            )}
+
+            {refused && (
+                <div role='alert' className='rounded-xl border border-red-200/50 bg-red-50/40 p-4 text-sm text-red-700 dark:border-red-500/20 dark:bg-red-900/10 dark:text-red-300'>
+                    <strong>This report is not verified.</strong>{' '}
+                    {binding.problem ?? 'Its quote could not be matched to its certificate and this request.'}{' '}
+                    Do not rely on the values below.
                 </div>
             )}
 
@@ -194,13 +208,15 @@ export function AttestationResultView({
 
             <Section title='TLS Connection'>
                 <div className='grid grid-cols-2 gap-3 text-sm'>
-                    <Stat label='Protocol' value={result.tls.version} />
-                    <Stat label='Cipher Suite' value={result.tls.cipher_suite} />
+                    <Stat label='Protocol' value={result.tls?.version ?? 'not reported'} />
+                    <Stat label='Cipher Suite' value={result.tls?.cipher_suite ?? 'not reported'} />
                 </div>
             </Section>
 
             <Section title='x.509 Certificate'>
-                <div className='space-y-3'>
+                {!result.certificate ? (
+                    <p className='text-sm text-black/60 dark:text-white/60'>The report has no certificate.</p>
+                ) : (<div className='space-y-3'>
                     <FieldRow label='Subject' value={result.certificate.subject} description='The entity this certificate identifies.' />
                     <FieldRow label='Issuer' value={result.certificate.issuer} description='Self-signed for enclaves.' />
                     <FieldRow label='Serial Number' value={result.certificate.serial_number} />
@@ -212,7 +228,7 @@ export function AttestationResultView({
                         value={result.certificate.public_key_sha256}
                         description="SHA-256 fingerprint of the subject's public key."
                     />
-                </div>
+                </div>)}
             </Section>
 
             {result.quote && (
@@ -223,7 +239,7 @@ export function AttestationResultView({
                     quoteVerifyError={quoteVerifyError}
                     reportDataCheck={reportDataCheck}
                     challengeMode={result.challenge_mode}
-                    osRelease={result.os_release}
+                    osRelease={refused ? undefined : result.os_release}
                 />
             )}
 
@@ -233,13 +249,23 @@ export function AttestationResultView({
 
             {extra}
 
-            {result.extensions.length > 0 && (
+            {result.extensions?.length > 0 && (
                 <ExtensionsSection
                     title='Platform Attestation Extensions'
                     description='Platform-level x.509 extensions (OIDs 1.x, 2.x and 3.x). These bind the enclave runtime, configuration and state to the certificate key the quote commits to.'
                     extensions={result.extensions}
-                    expectations={expectations}
-                    cwasmHash={result.cwasm_hash}
+                />
+            )}
+
+            {result.app_quote && (
+                <QuoteSection
+                    title={`Workload ${result.app_quote.type || 'Attestation Quote'}`}
+                    quote={result.app_quote}
+                    quoteVerify={quoteVerify}
+                    quoteVerifying={quoteVerifying}
+                    quoteVerifyError={quoteVerifyError}
+                    reportDataCheck={reportDataCheckOf(result.app_quote, binding && (binding.app ?? { status: 'error' }))}
+                    challengeMode={result.challenge_mode}
                 />
             )}
 
@@ -249,9 +275,9 @@ export function AttestationResultView({
                     description='Per-workload x.509 extensions (OIDs 4.x to 7.x). These bind the specific application code, model and permissions to a dedicated attestation.'
                     extensions={result.app_extensions}
                     accent
-                    expectations={expectations}
-                    cwasmHash={result.cwasm_hash}
-                    workloadRelease={result.workload_release}
+                    expectations={refused ? undefined : expectations}
+                    cwasmHash={refused ? undefined : result.cwasm_hash}
+                    workloadRelease={refused ? undefined : result.workload_release}
                 />
             )}
 
@@ -306,28 +332,33 @@ type ReportDataCheck =
     | { state: 'mismatch'; computed: string; actual: string }
     | { state: 'error' };
 
-function useReportDataCheck(result: AttestationResult, sentChallenge: string): ReportDataCheck {
-    const [check, setCheck] = useState<ReportDataCheck>({ state: 'idle' });
+/** What the browser found out about the report shown, null until it knows. */
+function useBinding(result: AttestationResult, sentChallenge: string, acceptDevelopmentFleet: boolean): QuoteBinding | null {
+    const [checked, setChecked] = useState<{ report: AttestationResult; value: QuoteBinding } | null>(null);
 
     useEffect(() => {
-        if (!result.quote?.raw_base64 || result.quote.is_mock) {
-            setCheck({ state: 'idle' });
-            return;
-        }
         let cancelled = false;
-        setCheck({ state: 'verifying' });
-        void checkQuoteBinding(result, sentChallenge).then((r) => {
-            if (cancelled) return;
-            setCheck(r.status === 'error'
-                ? { state: 'error' }
-                : { state: r.status, computed: r.computed!, actual: r.actual!, ownContext: r.ownContext === true });
+        setChecked(null);
+        void checkQuoteBinding(result, sentChallenge, acceptDevelopmentFleet).then((value) => {
+            if (!cancelled) setChecked({ report: result, value });
         });
         return () => {
             cancelled = true;
         };
-    }, [result, sentChallenge]);
+    }, [result, sentChallenge, acceptDevelopmentFleet]);
 
-    return check;
+    return checked?.report === result ? checked.value : null;
+}
+
+function reportDataCheckOf(
+    quote: AttestationResult['quote'] | undefined,
+    checked: Pick<QuoteBinding, 'status' | 'computed' | 'actual' | 'ownContext'> | null
+): ReportDataCheck {
+    if (!quote?.raw_base64 || quote.is_mock) return { state: 'idle' };
+    if (!checked) return { state: 'verifying' };
+    return checked.status === 'error'
+        ? { state: 'error' }
+        : { state: checked.status, computed: checked.computed!, actual: checked.actual!, ownContext: checked.ownContext === true };
 }
 
 function ChallengeBanner({
@@ -383,7 +414,7 @@ function ChallengeBanner({
                     {reportDataCheck.state === 'mismatch' || reportDataCheck.state === 'error' ? (
                         <p className='mb-2 text-[11px] font-medium'>
                             {reportDataCheck.state === 'error'
-                                ? 'The report data could not be verified in your browser (the response names another challenge, or a value is missing or has the wrong length). The quote’s binding to the verifier’s connection could not be confirmed: do not trust this enclave’s identity until this is resolved.'
+                                ? 'Your browser could not verify this report (it names another challenge, a value is missing or contradicts another one, or a certificate is not accepted): do not trust this enclave’s identity until this is resolved.'
                                 : 'Report data mismatch. The quote’s ReportData is not SHA-512( SHA-256(public_key) || context || hctx ) for this certificate, your challenge and the exporter value the verifying service supplied, so the quote was not bound to that connection. This is a serious failure: do not trust this enclave’s identity. See the hash comparison in the quote section below.'}
                         </p>
                     ) : otherMatch ? (
@@ -478,6 +509,7 @@ function ChallengeEditor({
 }
 
 function QuoteSection({
+    title,
     quote,
     quoteVerify,
     quoteVerifying,
@@ -486,6 +518,7 @@ function QuoteSection({
     challengeMode,
     osRelease
 }: {
+    title?: string;
     quote: NonNullable<AttestationResult['quote']>;
     quoteVerify?: QuoteVerifyResult | null;
     quoteVerifying?: boolean;
@@ -565,15 +598,17 @@ function QuoteSection({
         : quote.mr_td
             ? (['RTMR[1]', 'RTMR[2]'] as const).filter((l) => (l === 'RTMR[1]' ? quote.rtmr1 : quote.rtmr2))
             : [];
-    const reportDataMismatch = reportDataCheck.state === 'mismatch' || reportDataCheck.state === 'error';
 
     return (
         <Section
-            title={quote.type || 'Attestation Quote'}
+            title={title ?? (quote.type || 'Attestation Quote')}
             badge={
                 <>
-                    {reportDataMismatch && (
+                    {reportDataCheck.state === 'mismatch' && (
                         <Badge tone='err'>{'\u2717 report data mismatch'}</Badge>
+                    )}
+                    {reportDataCheck.state === 'error' && (
+                        <Badge tone='err'>{'\u2717 not verified in your browser'}</Badge>
                     )}
                     {quote.is_mock && (
                         <Badge tone='warn'>Mock</Badge>

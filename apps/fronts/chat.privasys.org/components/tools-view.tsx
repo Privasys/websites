@@ -7,8 +7,7 @@ import {
     Badge,
     attestationStatusOf,
     computeAttestationSummary,
-    useAttestation,
-    type AttestationExpectations
+    useAttestation
 } from '@privasys/attestation-view';
 import type { Instance } from '~/lib/types';
 import type { UserToolsState } from '~/lib/use-user-tools';
@@ -17,6 +16,8 @@ import { useAuth } from '~/lib/privasys-auth';
 import {
     API_BASE_URL,
     fetchToolDirectory,
+    IS_TEST_PLATFORM,
+    certificateAppId,
     parseExternalRef,
     privasysAppFromUrl,
     resolveApp,
@@ -135,7 +136,7 @@ export function ToolsView({
                                     attestUrl={absAttest(t.attest_url)}
                                     verifyQuoteUrl={verifyQuoteUrl}
                                     verifyQuoteAuth={verifyQuoteAuth}
-                                    expectations={t.expected_digest ? { workloadImageDigest: t.expected_digest } : undefined}
+                                    imageDigest={t.expected_digest}
                                     tags={<Tag>fleet</Tag>}
                                     on={enabledToolNames?.has(t.name) ?? false}
                                     onToggle={
@@ -167,7 +168,7 @@ export function ToolsView({
                                     attestUrl={resolvedUrls[t.ref] ? absAttest(resolvedUrls[t.ref]) : undefined}
                                     verifyQuoteUrl={verifyQuoteUrl}
                                     verifyQuoteAuth={verifyQuoteAuth}
-                                    expectations={t.expected_digest ? { workloadImageDigest: t.expected_digest } : undefined}
+                                    imageDigest={t.expected_digest}
                                     on={t.enabled}
                                     onToggle={(on) => void userTools.setEnabled(t.id, on)}
                                     onRemove={() => void userTools.remove(t.id)}
@@ -218,7 +219,7 @@ function AttestedToolRow({
     attestUrl,
     verifyQuoteUrl,
     verifyQuoteAuth,
-    expectations,
+    imageDigest,
     tags,
     on,
     onToggle,
@@ -229,7 +230,8 @@ function AttestedToolRow({
     attestUrl?: string;
     verifyQuoteUrl?: string;
     verifyQuoteAuth?: () => Promise<string>;
-    expectations?: AttestationExpectations;
+    /** The image the tool is expected to run. */
+    imageDigest?: string;
     tags?: ReactNode;
     on: boolean;
     onToggle?: (_on: boolean) => void;
@@ -240,8 +242,10 @@ function AttestedToolRow({
         verifyQuoteUrl,
         verifyQuoteToken: verifyQuoteAuth,
         autoInspect: Boolean(attestUrl),
-        autoVerifyQuote: Boolean(attestUrl && verifyQuoteUrl)
+        autoVerifyQuote: Boolean(attestUrl && verifyQuoteUrl),
+        acceptDevelopmentFleet: IS_TEST_PLATFORM
     });
+    const expectations = { appId: certificateAppId(attestUrl), workloadImageDigest: imageDigest };
     const summary = computeAttestationSummary(state, expectations);
     const [open, setOpen] = useState(false);
 
@@ -302,6 +306,7 @@ function AttestedToolRow({
                             result={state.result}
                             quoteVerify={state.quoteVerify}
                             sentChallenge={state.sentChallenge}
+                            acceptDevelopmentFleet={IS_TEST_PLATFORM}
                             quoteVerifying={state.verifying}
                             quoteVerifyError={state.quoteVerifyError}
                             expectations={expectations}

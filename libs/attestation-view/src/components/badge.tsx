@@ -59,7 +59,7 @@ export function attestationStatusOf(
     if (!summary.ready) return { status: 'verifying' };
     if (summary.quoteOk && summary.digestsOk) return { status: 'verified' };
     const reason = summary.error
-        ? 'Attestation error'
+        ? summary.reason ?? 'Attestation error'
         : !summary.quoteOk
             ? summary.reason ?? 'Quote failed'
             : 'Digest mismatch';
