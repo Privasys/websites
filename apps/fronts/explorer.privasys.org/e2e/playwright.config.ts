@@ -1,13 +1,13 @@
 import { defineConfig, devices } from '@playwright/test';
 import path from 'path';
-import { fileURLToPath } from 'url';
 
 const EXPLORER_URL = process.env.E2E_EXPLORER_URL || 'http://localhost:54281';
-const E2E_DIR = path.dirname(fileURLToPath(import.meta.url));
+const E2E_DIR = __dirname;
 
 export default defineConfig({
     testDir: E2E_DIR,
-    outputDir: path.join(E2E_DIR, 'test-results'),
+    // Outside the app: the dev server reloads the page when a file there changes.
+    outputDir: path.resolve(E2E_DIR, '..', '..', '..', '..', 'dist', 'e2e', 'explorer'),
     fullyParallel: false,
     retries: 0,
     workers: 1,
@@ -22,13 +22,14 @@ export default defineConfig({
         ...devices['Desktop Chrome']
     },
 
-    /* Start a local HTTP server for the explorer when testing locally */
+    /* Start the explorer here unless the tests are pointed at a deployed one */
     ...(process.env.E2E_EXPLORER_URL ? {} : {
         webServer: {
-            command: 'npx serve -l 54281 -s apps/fronts/explorer.privasys.org',
+            command: 'npx next dev -p 54281',
             port: 54281,
+            timeout: 120_000,
             reuseExistingServer: true,
-            cwd: path.resolve(E2E_DIR, '..', '..', '..', '..')
+            cwd: path.resolve(E2E_DIR, '..')
         }
     }),
 

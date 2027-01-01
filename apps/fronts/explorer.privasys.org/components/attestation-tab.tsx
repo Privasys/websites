@@ -86,10 +86,10 @@ export function AttestationTab({ connection }: { connection: ConnectionConfig })
                 <div className='mb-6 rounded-xl border border-amber-300/60 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200'>
                     <div className='flex flex-wrap items-start justify-between gap-3'>
                         <p>
-                            <strong className='font-semibold'>Server verification pending.</strong>{' '}
-                            The certificate, measurements and challenge freshness above are verified locally in your
-                            browser. {canMint
-                                ? <>Checking the quote&rsquo;s signature and certificate chain against the Privasys attestation server needs a signed-in session: sign in and we&rsquo;ll run it.</>
+                            <strong className='font-semibold'>Signature not checked.</strong>{' '}
+                            Your browser only checks that the quote belongs to this report. The measurements below are
+                            proven once the quote&rsquo;s signature is checked. {canMint
+                                ? <>The Privasys attestation server does that for a signed-in session: sign in and we&rsquo;ll run it.</>
                                 : <>The attestation server you chose needs a token of its own: disconnect and enter it on the connect screen.</>}
                         </p>
                         {canMint && (

@@ -191,7 +191,7 @@ export function useAttestation(target: AttestationTarget): [AttestationState, At
                 // reads as an error they caused.
                 throw new Error(tokenValue
                     ? 'The attestation server rejected the request: token missing or invalid.'
-                    : 'Signature not checked: the attestation server requires a signed-in session. Everything above (certificate, measurements, report data binding) is verified locally in your browser; sign in to have the server check the quote signature too.');
+                    : 'Signature not checked: the attestation server requires a signed-in session. Your browser only checks that the quote belongs to this report; its measurements are proven once the signature is checked. Sign in to run that check.');
             }
             if (!res.ok) {
                 throw new Error(`Verify request failed: ${res.status} ${res.statusText}`);

@@ -149,7 +149,7 @@ export function ConnectScreen({ onConnect }: { onConnect: (_c: ConnectionConfig)
 
                         <label htmlFor='gateway-domain-input' className={labelClass}>Gateway domain</label>
                         <input id='gateway-domain-input' type='text' value={form.gatewayDomain} placeholder={ENV_CONFIG[form.env].gatewayDomain} onChange={(e) => set('gatewayDomain', e.target.value)} onKeyDown={onFieldKeyDown} className={inputClass} />
-                        <p className={hintClass}>Domain suffix for RA-TLS gateway routing. Use <code>apps-test.privasys.org</code> for dev instances.</p>
+                        <p className={hintClass}>Domain suffix for RA-TLS gateway routing. Use <code>apps.test.privasys.org</code> for dev instances.</p>
 
                         <label htmlFor='broker-url-input' className={labelClass}>Auth broker URL <span className='text-black/35 dark:text-white/35'>(optional)</span></label>
                         <input id='broker-url-input' type='text' value={form.brokerUrl} placeholder={DEFAULT_BROKER_URL} onChange={(e) => set('brokerUrl', e.target.value)} onKeyDown={onFieldKeyDown} className={inputClass} />

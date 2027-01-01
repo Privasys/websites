@@ -1,237 +1,114 @@
-import { test, expect } from '@playwright/test';
-import path from 'path';
-import { fileURLToPath } from 'url';
+import { createHash } from 'node:crypto';
+import { test, expect, type Page } from '@playwright/test';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const screenshot = (name: string) => path.join(__dirname, 'test-results', `${name}.png`);
+// The explorer over answers this test gives in place of the management service
+// and the attestation server, so that it needs no running enclave.
 
-/**
- * Management service URL and app name for testing.
- * Default: the production management API with the wasm-app example.
- */
-const API_BASE = process.env.E2E_API_BASE || 'https://api.developer.privasys.org';
-const APP_NAME = process.env.E2E_APP_NAME || 'wasm-app';
-const AUTH_TOKEN = process.env.E2E_AUTH_TOKEN || '';
-const ATTESTATION_SERVER_URL = process.env.E2E_ATTESTATION_SERVER_URL || '';
-const ATTESTATION_SERVER_TOKEN = process.env.E2E_ATTESTATION_SERVER_TOKEN || '';
+const sha = (kind: string, ...parts: Buffer[]) => createHash(kind).update(Buffer.concat(parts)).digest();
+const KEY = sha('sha256', Buffer.from('key'));
+const HCTX = Buffer.alloc(32, 7);
 
-test.describe('WASM App Explorer', () => {
-    test.describe.configure({ mode: 'serial' });
-
-    test('loads the connection screen', async ({ page }) => {
-        await page.goto('/');
-        await expect(page.locator('h2')).toContainText('Connect to a WASM App');
-        await expect(page.locator('#connect-btn')).toBeVisible();
-        await expect(page.locator('#app-name-input')).toBeVisible();
-        await page.screenshot({ path: screenshot('01-connection-screen'), fullPage: true });
-    });
-
-    test('pre-fills from URL params', async ({ page }) => {
-        await page.goto(`/?app=${encodeURIComponent(APP_NAME)}`);
-        await expect(page.locator('#app-name-input')).toHaveValue(APP_NAME);
-    });
-
-    test('shows error when connecting without endpoint', async ({ page }) => {
-        await page.goto('/');
-        page.on('dialog', dialog => dialog.accept());
-        await page.locator('#connect-btn').click();
-        // Should not navigate to connected view
-        await expect(page.locator('#connected-view')).toHaveClass(/hidden/);
-    });
-
-    test('connects and shows attestation tab', async ({ page }) => {
-        test.setTimeout(90_000);
-        await page.goto('/');
-
-        // Fill connection details — just app name is enough with default base URL
-        if (API_BASE !== 'https://api.developer.privasys.org') {
-            // Expand advanced section to override base URL
-            await page.locator('#advanced-toggle').click();
-            await page.locator('#base-url-input').fill(API_BASE);
+/** An SGX report over `challenge`, as the management service sends it. */
+function report(challenge: string) {
+    const context = Buffer.from(challenge, 'hex');
+    const data = sha('sha512', KEY, context, HCTX);
+    const raw = Buffer.alloc(700);
+    raw.writeUInt16LE(3, 0);
+    data.copy(raw, 368);
+    return {
+        challenge_mode: true,
+        challenge,
+        tls: { version: 'TLSv1.3', cipher_suite: 'TLS_AES_128_GCM_SHA256' },
+        certificate: {
+            subject: 'CN=test', issuer: 'CN=test', serial_number: '1',
+            not_before: '2027-01-01T00:00:00Z', not_after: '2027-01-02T00:00:00Z',
+            signature_algorithm: 'ECDSA-SHA256', public_key_sha256: KEY.toString('hex')
+        },
+        pem: '-----BEGIN CERTIFICATE-----\nAA==\n-----END CERTIFICATE-----\n',
+        extensions: [],
+        quote: {
+            type: 'SGX Quote', is_mock: false, raw_base64: raw.toString('base64'), report_data: data.toString('hex'),
+            attestation: 'challenge', context: challenge, hctx: HCTX.toString('base64')
         }
-        await page.locator('#app-name-input').fill(APP_NAME);
-        if (AUTH_TOKEN) await page.locator('#auth-token-input').fill(AUTH_TOKEN);
-        if (ATTESTATION_SERVER_URL) await page.locator('#attestation-url-input').fill(ATTESTATION_SERVER_URL);
-        if (ATTESTATION_SERVER_TOKEN) await page.locator('#attestation-token-input').fill(ATTESTATION_SERVER_TOKEN);
+    };
+}
 
-        await page.locator('#connect-btn').click();
-        await page.screenshot({ path: screenshot('02-connected'), fullPage: true });
+const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
 
-        // Should be in connected state with attestation tab active
-        await expect(page.locator('#connected-view')).toBeVisible();
-        await expect(page.locator('#connection-info')).toContainText(APP_NAME);
-
-        // Attestation tab should be active by default
-        const attestBtn = page.locator('.tab-btn[data-tab="attestation"]');
-        await expect(attestBtn).toHaveClass(/active/);
-
-        // Challenge input and Inspect button should be visible
-        await expect(page.locator('#challenge-input')).toBeVisible();
-        await expect(page.locator('#inspect-btn')).toBeVisible();
-        await page.screenshot({ path: screenshot('03-attestation-tab'), fullPage: true });
-    });
-
-    test('performs attestation with challenge', async ({ page }) => {
-        test.setTimeout(90_000);
-        await connectToApp(page);
-
-        // Verify challenge field has a value
-        const challengeValue = await page.locator('#challenge-input').inputValue();
-        expect(challengeValue).toHaveLength(64); // 32 bytes = 64 hex chars
-
-        // Click Inspect Certificate
-        await page.locator('#inspect-btn').click();
-
-        // Wait for attestation result — a card should appear
-        await expect(page.locator('.card').first()).toBeVisible({ timeout: 30_000 });
-        await page.screenshot({ path: screenshot('04-attestation-result'), fullPage: true });
-
-        // Verify key sections are rendered
-        await expect(page.locator('h3', { hasText: 'x.509 Certificate' })).toBeVisible({ timeout: 10_000 });
-
-        // Quote section should exist (SGX or TDX)
-        const quoteCard = page.locator('h3', { hasText: /SGX Quote|TDX Quote/ });
-        await expect(quoteCard).toBeVisible({ timeout: 10_000 });
-
-        // Certificate fields
-        await expect(page.locator('.field-label', { hasText: 'Subject' })).toBeVisible();
-        await expect(page.locator('.field-label', { hasText: 'Issuer' })).toBeVisible();
-        await expect(page.locator('.field-label', { hasText: 'Public Key SHA-256' })).toBeVisible();
-
-        // Quote fields
-        await expect(page.locator('.field-label', { hasText: 'Report Data' })).toBeVisible();
-
-        // If challenge mode, verify the challenge banner shows a result
-        const challengeBanner = page.locator('.badge', { hasText: /Match|Mismatch|Verifying/ });
-        if (await challengeBanner.isVisible({ timeout: 5_000 }).catch(() => false)) {
-            // Should show Match for proper attestation
-            await expect(page.locator('.badge', { hasText: /Match/ })).toBeVisible({ timeout: 10_000 });
+/** Answers every request that leaves the page. `attest` may change the report
+ *  or return null for an unreachable service. Returns the challenges asked. */
+async function serve(page: Page, verify: { status: number; body?: unknown }, attest = (challenge: string, _n: number): unknown => report(challenge)) {
+    const asked: string[] = [];
+    await page.route((url) => url.hostname !== 'localhost', async (route) => {
+        const request = route.request();
+        const url = new URL(request.url());
+        if (request.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+        if (url.pathname.endsWith('/attest')) {
+            const challenge = url.searchParams.get('challenge') ?? '';
+            asked.push(challenge);
+            const body = attest(challenge, asked.length);
+            return body ? route.fulfill({ headers: cors, json: body }) : route.fulfill({ status: 502, headers: cors });
         }
-
-        await page.screenshot({ path: screenshot('05-attestation-details'), fullPage: true });
+        if (url.pathname.endsWith('/verify-quote')) return route.fulfill({ status: verify.status, headers: cors, json: verify.body ?? {} });
+        return route.abort();
     });
+    return asked;
+}
 
-    test('shows platform extensions', async ({ page }) => {
-        test.setTimeout(90_000);
-        await connectToApp(page);
-        await page.locator('#inspect-btn').click();
-        await expect(page.locator('.card').first()).toBeVisible({ timeout: 30_000 });
+const connect = async (page: Page, token: string) => {
+    await page.goto('/');
+    await page.locator('#app-name-input').fill('some-app');
+    await page.locator('#attestation-token-input').fill(token);
+    await page.getByRole('button', { name: 'Connect', exact: true }).click();
+    await page.getByRole('button', { name: 'Inspect Certificate' }).click();
+};
 
-        // Platform or workload extensions should be visible
-        const extHeader = page.locator('h3', { hasText: /Extensions/ });
-        if (await extHeader.first().isVisible({ timeout: 10_000 }).catch(() => false)) {
-            // At least one extension OID should be displayed
-            await expect(page.locator('.ext-oid').first()).toBeVisible();
-            await expect(page.locator('.ext-label').first()).toBeVisible();
-        }
-        await page.screenshot({ path: screenshot('06-extensions'), fullPage: true });
-    });
-
-    test('can download PEM certificate', async ({ page }) => {
-        test.setTimeout(90_000);
-        await connectToApp(page);
-        await page.locator('#inspect-btn').click();
-        await expect(page.locator('.card').first()).toBeVisible({ timeout: 30_000 });
-
-        // PEM section should exist
-        const pemBlock = page.locator('.pem-block');
-        if (await pemBlock.isVisible({ timeout: 10_000 }).catch(() => false)) {
-            const pemText = await pemBlock.textContent();
-            expect(pemText).toContain('-----BEGIN CERTIFICATE-----');
-            expect(pemText).toContain('-----END CERTIFICATE-----');
-        }
-        await page.screenshot({ path: screenshot('07-pem-certificate'), fullPage: true });
-    });
-
-    test('regenerate challenge generates new nonce', async ({ page }) => {
-        test.setTimeout(90_000);
-        await connectToApp(page);
-
-        const original = await page.locator('#challenge-input').inputValue();
-        await page.locator('button', { hasText: 'Regenerate' }).click();
-        const newVal = await page.locator('#challenge-input').inputValue();
-        expect(newVal).not.toBe(original);
-        expect(newVal).toHaveLength(64);
-    });
-
-    test('switches to API Testing tab and discovers schema', async ({ page }) => {
-        test.setTimeout(90_000);
-        await connectToApp(page);
-
-        // Switch to API tab
-        await page.locator('.tab-btn[data-tab="api"]').click();
-        await expect(page.locator('.tab-btn[data-tab="api"]')).toHaveClass(/active/);
-
-        // Wait for schema to load (either shows functions or an error)
-        const schemaLoaded = page.locator('.rpc-select, .empty-state');
-        await expect(schemaLoaded).toBeVisible({ timeout: 30_000 });
-        await page.screenshot({ path: screenshot('08-api-tab'), fullPage: true });
-
-        // If schema loaded successfully, check the function selector
-        const funcSelect = page.locator('.rpc-select');
-        if (await funcSelect.isVisible({ timeout: 5_000 }).catch(() => false)) {
-            const options = await funcSelect.locator('option').allTextContents();
-            expect(options.length).toBeGreaterThan(0);
-
-            // Should show the function signature
-            await expect(page.locator('.sig-bar')).toBeVisible();
-
-            // Send button should be present
-            await expect(page.locator('#rpc-send-btn')).toBeVisible();
-        }
-    });
-
-    test('sends an RPC call and gets a response', async ({ page }) => {
-        test.setTimeout(90_000);
-        await connectToApp(page);
-        await page.locator('.tab-btn[data-tab="api"]').click();
-
-        // Wait for schema to load
-        const funcSelect = page.locator('.rpc-select');
-        await expect(funcSelect).toBeVisible({ timeout: 30_000 });
-        await page.screenshot({ path: screenshot('09-rpc-before-send'), fullPage: true });
-
-        // Click Send
-        await page.locator('#rpc-send-btn').click();
-
-        // Wait for response card to appear
-        const responseCard = page.locator('.response-body, .response-error');
-        await expect(responseCard).toBeVisible({ timeout: 30_000 });
-        await page.screenshot({ path: screenshot('10-rpc-response'), fullPage: true });
-
-        // History should have an entry
-        const historyItem = page.locator('.history-item');
-        await expect(historyItem.first()).toBeVisible({ timeout: 5_000 });
-    });
-
-    test('keyboard shortcut Ctrl+Enter sends RPC', async ({ page }) => {
-        test.setTimeout(90_000);
-        await connectToApp(page);
-        await page.locator('.tab-btn[data-tab="api"]').click();
-
-        const funcSelect = page.locator('.rpc-select');
-        await expect(funcSelect).toBeVisible({ timeout: 30_000 });
-
-        // Use Ctrl+Enter shortcut
-        await page.keyboard.press('Control+Enter');
-
-        const responseCard = page.locator('.response-body, .response-error');
-        await expect(responseCard).toBeVisible({ timeout: 30_000 });
-    });
+test('shows the connect screen', async ({ page }) => {
+    await serve(page, { status: 401 });
+    await page.goto('/');
+    await expect(page.getByRole('heading', { name: 'App Explorer' })).toBeVisible();
+    await expect(page.locator('#app-name-input')).toBeVisible();
 });
 
-/** Helper: connect to the wasm app with pre-configured settings. */
-async function connectToApp(page: import('@playwright/test').Page) {
-    await page.goto('/');
-    const needAdvanced = API_BASE !== 'https://api.developer.privasys.org' || AUTH_TOKEN || ATTESTATION_SERVER_URL || ATTESTATION_SERVER_TOKEN;
-    if (needAdvanced) {
-        await page.locator('#advanced-toggle').click();
-        if (API_BASE !== 'https://api.developer.privasys.org') await page.locator('#base-url-input').fill(API_BASE);
-        if (AUTH_TOKEN) await page.locator('#auth-token-input').fill(AUTH_TOKEN);
-        if (ATTESTATION_SERVER_URL) await page.locator('#attestation-url-input').fill(ATTESTATION_SERVER_URL);
-        if (ATTESTATION_SERVER_TOKEN) await page.locator('#attestation-token-input').fill(ATTESTATION_SERVER_TOKEN);
-    }
-    await page.locator('#app-name-input').fill(APP_NAME);
-    await page.locator('#connect-btn').click();
-    await expect(page.locator('#connected-view')).toBeVisible();
-}
+test('a link to an app inspects it at once, with a challenge of 32 bytes', async ({ page }) => {
+    const asked = await serve(page, { status: 401 });
+    await page.goto('/?app=some-app');
+    await expect(page.getByText('connection binding verified')).toBeVisible();
+    expect(asked[0]).toMatch(/^[0-9a-f]{64}$/);
+    await expect(page.getByText('Challenge sent:')).toBeVisible();
+});
+
+// privasys.id does not answer here, as behind a filter: the page must not wait
+// for it without end.
+test('a visitor without a sign-in reads that the signature was not checked', async ({ page }) => {
+    await serve(page, { status: 401 });
+    await page.goto('/?app=some-app');
+    await expect(page.getByText('Signature not checked.', { exact: true })).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByRole('button', { name: 'Get token & verify' })).toBeVisible();
+    await expect(page.getByText('signature valid')).toHaveCount(0);
+});
+
+test('says verified when the attestation server does', async ({ page }) => {
+    await serve(page, { status: 200, body: { success: true, status: 'OK', message: 'signature valid' } });
+    await connect(page, 'a-token');
+    await expect(page.getByText('Verified - signature valid')).toBeVisible();
+    await expect(page.getByText('Signature not checked')).toHaveCount(0);
+});
+
+test('warns when the report names another challenge', async ({ page }) => {
+    const other = 'cd'.repeat(32);
+    await serve(page, { status: 401 }, () => report(other));
+    await page.goto('/?app=some-app');
+    await expect(page.getByText('Verification error').first()).toBeVisible();
+    await expect(page.getByText('Challenge named by the service:')).toBeVisible();
+    await expect(page.getByText('connection binding verified')).toHaveCount(0);
+});
+
+test('says so when a new check fails over an earlier report', async ({ page }) => {
+    const asked = await serve(page, { status: 401 }, (challenge, n) => n === 1 ? report(challenge) : null);
+    await page.goto('/?app=some-app');
+    await expect(page.getByText('connection binding verified')).toBeVisible();
+    await page.getByRole('button', { name: 'New Challenge' }).click();
+    await expect(page.getByText('The last check failed.')).toBeVisible();
+    expect(asked[1]).not.toBe(asked[0]);
+});

@@ -51,5 +51,5 @@ jobs:
         if: failure()
         with:
           name: explorer-test-results
-          path: apps/fronts/explorer.privasys.org/e2e/test-results/
+          path: dist/e2e/explorer/
           retention-days: 7

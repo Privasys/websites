@@ -60,11 +60,17 @@ export async function mintAudienceToken(audience: string, brokerUrl?: string): P
     return a.token(audience);
 }
 
+/** How long a silent token may take: privasys.id can be blocked or down. */
+const SILENT_TOKEN_MS = 8000;
+
 /** A token for `audience` from the current session, or '' when no one is
- *  signed in: never opens the gate. */
+ *  signed in or privasys.id does not answer: never opens the gate. */
 export async function mintAudienceTokenSilent(audience: string): Promise<string> {
     try {
-        return await explorerAuth().token(audience);
+        return await Promise.race([
+            explorerAuth().token(audience),
+            new Promise<string>((resolve) => { setTimeout(() => resolve(''), SILENT_TOKEN_MS); })
+        ]);
     } catch {
         return '';
     }
