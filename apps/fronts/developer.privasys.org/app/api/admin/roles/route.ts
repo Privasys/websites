@@ -13,17 +13,23 @@ const IDP_URL = process.env.AUTH_PRIVASYS_ISSUER || process.env.IDP_ADMIN_URL ||
 const IDP_ADMIN_TOKEN = process.env.IDP_ADMIN_TOKEN || '';
 
 // GET /api/admin/roles?user_id=... — list roles for a user (proxies IdP).
+// GET /api/admin/roles?role=... — list the holders of one platform role.
 export async function GET(req: NextRequest) {
     if (!(await isAdmin(req))) {
         return NextResponse.json({ error: 'forbidden' }, { status: 403 });
     }
 
     const userId = req.nextUrl.searchParams.get('user_id') || '';
-    if (!userId) {
-        return NextResponse.json({ error: 'user_id query parameter required' }, { status: 400 });
+    const role = req.nextUrl.searchParams.get('role') || '';
+    if (!userId === !role) {
+        return NextResponse.json({ error: 'either user_id or role is required' }, { status: 400 });
+    }
+    if (role && !role.startsWith(`${platformAudience()}:`)) {
+        return NextResponse.json({ error: 'This role belongs to another environment' }, { status: 403 });
     }
 
-    const res = await fetch(`${IDP_URL}/admin/roles?user_id=${encodeURIComponent(userId)}`, {
+    const query = role ? `role=${encodeURIComponent(role)}` : `user_id=${encodeURIComponent(userId)}`;
+    const res = await fetch(`${IDP_URL}/admin/roles?${query}`, {
         headers: { Authorization: `Bearer ${IDP_ADMIN_TOKEN}` },
     });
     if (!res.ok) {

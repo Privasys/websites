@@ -12,6 +12,22 @@ const CREDITS_PER_GBP = 1_000_000;
 interface UserRow extends AdminUser {
     /** Roles privasys.id holds for them, or null when they could not be read. */
     roles: string[] | null;
+    serviceAccount?: boolean;
+}
+
+/** Who holds a platform role, or null when privasys.id cannot say for every role. */
+async function platformRoleHolders(token: string): Promise<Map<string, boolean> | null> {
+    try {
+        const lists = await Promise.all(AVAILABLE_ROLES.map(async (role): Promise<{ user_id: string; service_account: boolean }[]> => {
+            const res = await fetch(`/api/admin/roles?role=${encodeURIComponent(role)}`, { headers: { Authorization: `Bearer ${token}` } });
+            const data = res.ok ? await res.json() : null;
+            if (!Array.isArray(data?.holders)) throw new Error('holders not listed');
+            return data.holders;
+        }));
+        return new Map(lists.flat().map((h) => [h.user_id, h.service_account]));
+    } catch {
+        return null;
+    }
 }
 
 /** What one role is on, such as "admin of the app drive". */
@@ -78,6 +94,7 @@ export default function AdminUsersPage() {
     const { session } = useAuth();
     const confirm = useConfirm();
     const [users, setUsers] = useState<UserRow[]>([]);
+    const [complete, setComplete] = useState(false);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<string | null>(null);
     const [actionError, setActionError] = useState<string | null>(null);
@@ -97,7 +114,16 @@ export default function AdminUsersPage() {
         try {
             // Users (including PII) come from the developer platform's
             // management-service, NOT from the IdP.
-            const base = await adminListUsers(session.accessToken);
+            const [known, holders] = await Promise.all([adminListUsers(session.accessToken), platformRoleHolders(session.accessToken)]);
+            // An older control plane sends no places, and leaves out everyone
+            // without a name or an email.
+            setComplete(holders !== null && known.length > 0 && known.every((u) => Array.isArray(u.places)));
+            const listed = new Set(known.map((u) => u.sub));
+            const unseen = [...(holders ?? new Map<string, boolean>()).keys()].filter((sub) => !listed.has(sub));
+            const base: UserRow[] = [
+                ...unseen.map((sub) => ({ sub, email: '', name: '', is_individual: false, first_seen_at: '', app_count: 0, roles: null })),
+                ...known.map((u) => ({ ...u, roles: null }))
+            ].map((u) => ({ ...u, serviceAccount: holders?.get(u.sub) }));
             // Roles live in the IdP, keyed by the opaque sub. Fetch each in
             // parallel; null on error, so the table still renders and says so.
             const withRoles = await Promise.all(base.map(async (u): Promise<UserRow> => {
@@ -251,7 +277,9 @@ export default function AdminUsersPage() {
                 </span>
             </div>
             <p className="mt-1 mb-6 text-sm text-black/50 dark:text-white/50">
-                People who hold only a platform role and have never used the platform are not listed.
+                {complete
+                    ? 'Everyone who has signed in with a name or an email, and everyone who holds a role on an account, an app or the platform (admin, manager, monitoring).'
+                    : 'This list may leave out people who hold a role.'}
             </p>
 
             {actionError && (
@@ -274,7 +302,7 @@ export default function AdminUsersPage() {
                     </thead>
                     <tbody>
                         {pageUsers.map((user) => {
-                            const name = user.display_name || user.name || (user.email ? user.email.split('@')[0] : 'Anonymous');
+                            const name = user.display_name || user.name || (user.email ? user.email.split('@')[0] : user.serviceAccount ? 'Service account' : 'Anonymous');
                             const shortSub = user.sub.length > 16 ? user.sub.slice(0, 8) + '…' + user.sub.slice(-6) : user.sub;
                             return (
                                 <tr key={user.sub} className="border-b border-black/5 dark:border-white/5 last:border-0 hover:bg-black/[0.015] dark:hover:bg-white/[0.015]">
