@@ -3,7 +3,9 @@
 import * as React from 'react';
 import {
     AttestationResultView,
-    computeAttestationSummary,
+    AttestationStatusBadge,
+    attestationStatusOf,
+    computeAppSummary,
     useAttestation
 } from '@privasys/attestation-view';
 import type {
@@ -12,7 +14,8 @@ import type {
 } from '@privasys/attestation-view';
 import type { Instance } from '~/lib/types';
 import { useAuth } from '~/lib/privasys-auth';
-import { API_BASE_URL, IS_TEST_PLATFORM, certificateAppId } from '~/lib/resolve-app';
+import { expectedAi } from '~/lib/expected-app';
+import { API_BASE_URL, IS_TEST_PLATFORM } from '~/lib/resolve-app';
 
 // Full-pane Security view rendered inside the chat shell.
 //
@@ -39,12 +42,6 @@ export function SecurityView({
         ? `${instance.attestation_server.replace(/\/$/, '')}/verify-quote`
         : undefined;
 
-    const model = instance.loaded_model;
-    const aiExpectations: AttestationExpectations = {
-        appId: certificateAppId(instance.attest_url),
-        modelDigest: model?.digest,
-        labels: model ? { modelDigest: `matches expected model "${model.label ?? model.name}"` } : undefined
-    };
 
     return (
         <div className='flex flex-1 flex-col overflow-y-auto'>
@@ -71,7 +68,7 @@ export function SecurityView({
                         attestUrl={attestUrl}
                         verifyQuoteUrl={verifyQuoteUrl}
                         verifyQuoteAuth={verifyQuoteAuth}
-                        expectations={aiExpectations}
+                        expectations={expectedAi(instance)}
                         onStatus={onStatus}
                     />
                 </section>
@@ -92,7 +89,7 @@ function AIAttestation({
     attestUrl: string;
     verifyQuoteUrl?: string;
     verifyQuoteAuth?: () => Promise<string>;
-    expectations?: AttestationExpectations;
+    expectations: AttestationExpectations;
     onStatus?: (_status: AggregateAttestationStatus) => void;
 }) {
     const [state, actions] = useAttestation({
@@ -104,7 +101,8 @@ function AIAttestation({
         acceptDevelopmentFleet: IS_TEST_PLATFORM
     });
 
-    const { ready, quoteOk, digestsOk } = computeAttestationSummary(state, expectations);
+    const summary = computeAppSummary(state, expectations);
+    const { ready, quoteOk, digestsOk } = summary;
     React.useEffect(() => {
         if (!onStatus) return;
         if (!attestUrl) { onStatus('failed'); return; }
@@ -145,7 +143,10 @@ function AIAttestation({
             </div>
         );
     }
-    return (
+    return (<>
+        <div className='mb-4 flex flex-wrap items-center gap-1.5'>
+            <AttestationStatusBadge {...attestationStatusOf(summary, true)} />
+        </div>
         <AttestationResultView
             result={state.result}
             quoteVerify={state.quoteVerify}
@@ -163,5 +164,5 @@ function AIAttestation({
             onReset={() => void actions.newChallenge()}
             verifyQuoteUrl={verifyQuoteUrl}
         />
-    );
+    </>);
 }

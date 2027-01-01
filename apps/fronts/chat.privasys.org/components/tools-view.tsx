@@ -6,18 +6,18 @@ import {
     AttestationStatusBadge,
     Badge,
     attestationStatusOf,
-    computeAttestationSummary,
+    computeAppSummary,
     useAttestation
 } from '@privasys/attestation-view';
 import type { Instance } from '~/lib/types';
 import type { UserToolsState } from '~/lib/use-user-tools';
 import type { UserTool } from '~/lib/chat-service-api';
+import { expectedTool } from '~/lib/expected-app';
 import { useAuth } from '~/lib/privasys-auth';
 import {
     API_BASE_URL,
     fetchToolDirectory,
     IS_TEST_PLATFORM,
-    certificateAppId,
     parseExternalRef,
     privasysAppFromUrl,
     resolveApp,
@@ -245,8 +245,8 @@ function AttestedToolRow({
         autoVerifyQuote: Boolean(attestUrl && verifyQuoteUrl),
         acceptDevelopmentFleet: IS_TEST_PLATFORM
     });
-    const expectations = { appId: certificateAppId(attestUrl), workloadImageDigest: imageDigest };
-    const summary = computeAttestationSummary(state, expectations);
+    const expectations = expectedTool(attestUrl, imageDigest);
+    const summary = computeAppSummary(state, expectations);
     const [open, setOpen] = useState(false);
 
     return (

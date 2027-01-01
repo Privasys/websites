@@ -45,9 +45,10 @@ jobs:
         run: |
           yarn run nx affected --target=lint --base=${{ env.NX_BASE }} --head=${{ env.NX_HEAD }}
 
-      - name: Test the attestation view
+      - name: Test the attestation view and chat
         run: |
           yarn run nx test @privasys/attestation-view
+          yarn run nx test chat.privasys.org
 
   build:
     name: Build

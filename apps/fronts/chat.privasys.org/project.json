@@ -49,6 +49,12 @@
                 "cwd": "apps/fronts/chat.privasys.org"
             }
         },
+        "test": {
+            "executor": "nx:run-commands",
+            "options": {
+                "command": "npx jest --config apps/fronts/chat.privasys.org/jest.config.cjs"
+            }
+        },
         "lint": {
             "executor": "@nx/eslint:lint",
             "outputs": ["{options.outputFile}"]

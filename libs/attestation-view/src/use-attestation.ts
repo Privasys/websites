@@ -446,6 +446,8 @@ export interface QuoteBinding {
     /** The values of the certificate that carries the app's identity, by OID,
      *  hex. Only set on a match: compare these, never the lists of the report. */
     appValues?: ReadonlyMap<string, string>;
+    /** Whose authority issued the certificates. Only set on a match. */
+    platform?: 'production' | 'development';
 }
 
 /** A check that failed: short for a badge, and as a sentence. */
@@ -460,7 +462,8 @@ class Refused extends Error {
  *
  * - each quote is bound to the key in its own certificate, to the connection it
  *   was taken on and to the challenge this browser sent ('' when it sent none);
- * - each certificate was signed by the Privasys authority fixed in this code.
+ * - each certificate was signed by a Privasys authority fixed in this code, all
+ *   of a report by the same one.
  *   A quote covers only the key: the other values in a certificate count
  *   because of that signature;
  * - the values the report lists are the ones in the certificates;
@@ -484,7 +487,7 @@ export async function checkQuoteBinding(
         if (!keySha256) throw new Refused('No certificate', 'The report has no certificate, so nothing says whose quote it is.');
         machine = await bindingOf(result, result.quote, keySha256, sentChallenge);
         if (machine.status !== 'match') return machine;
-        const certificate = await checkedCertificate('The certificate', result.pem, result.extensions, acceptDevelopmentFleet);
+        const { certificate, platform } = await checkedCertificate('The certificate', result.pem, result.extensions, acceptDevelopmentFleet);
         if (await sha256Hex(certificate.publicKey) !== keySha256.toLowerCase()) {
             throw new Refused('Certificate differs', 'The report names another key than the one in its certificate.');
         }
@@ -495,7 +498,11 @@ export async function checkQuoteBinding(
                 throw new Refused('App not checked', 'The app itself was not checked: its own quote or its certificate is missing.');
             }
             if (result.app_quote.is_mock) throw new Refused('Mock quote', 'The app\'s own quote is a mock.');
-            identity = await checkedCertificate(APP_CERTIFICATE, result.app_pem, result.app_extensions, acceptDevelopmentFleet);
+            const own = await checkedCertificate(APP_CERTIFICATE, result.app_pem, result.app_extensions, acceptDevelopmentFleet);
+            if (own.platform !== platform) {
+                throw new Refused('Certificate not valid', 'One certificate is from the Privasys test platform and the other one is from production.');
+            }
+            identity = own.certificate;
             app = await bindingOf(result, result.app_quote, await sha256Hex(identity.publicKey), sentChallenge);
             if (app.status !== 'match') {
                 throw new Refused('Quote not bound', 'The app\'s own quote does not belong to the app\'s certificate and this request.');
@@ -507,7 +514,7 @@ export async function checkQuoteBinding(
         if (!identity.extensions.has(PRIVASYS_OID.APP_ID) || !identity.extensions.has(PRIVASYS_OID.APP_CODE_HASH)) {
             throw new Refused('App not checked', 'The app itself was not checked: the certificate names no app.');
         }
-        return { ...machine, app, appValues: identity.extensions };
+        return { ...machine, app, appValues: identity.extensions, platform };
     } catch (e) {
         const { reason, message } = e instanceof Refused ? e : new Refused('Not checked', 'This browser could not check the report.');
         return { ...machine, status: 'error', reason, problem: message, app };
@@ -551,7 +558,7 @@ async function checkedCertificate(
     pem: string | undefined,
     listed: AttestationExtension[] | undefined,
     acceptDevelopmentFleet: boolean
-): Promise<Certificate> {
+): Promise<{ certificate: Certificate; platform: 'production' | 'development' }> {
     let certificate: Certificate;
     try {
         certificate = readCertificate(pem ?? '');
@@ -573,7 +580,7 @@ async function checkedCertificate(
         || required.some(([oid]) => !values.has(oid))) {
         throw new Refused('Certificate differs', `The values listed in the report are not the ones in ${name.toLowerCase()}.`);
     }
-    return certificate;
+    return { certificate, platform: issuer };
 }
 
 const PRIVASYS_ARC = '1.3.6.1.4.1.65230.';

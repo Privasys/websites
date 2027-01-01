@@ -3,9 +3,9 @@ import { act, type ReactElement } from 'react';
 import { createHash, webcrypto, X509Certificate } from 'node:crypto';
 import { createRoot, type Root } from 'react-dom/client';
 import { AttestationResultView } from './components/attestation-result-view';
-import { attestationStatusOf } from './components/badge';
-import { computeAttestationSummary } from './components/composite-attestation-view';
-import type { AttestationResult, QuoteVerifyResult } from './types';
+import { AttestationStatusBadge, attestationStatusOf } from './components/badge';
+import { computeAppSummary, computeAttestationSummary } from './components/composite-attestation-view';
+import type { AttestationExpectations, AttestationResult, QuoteVerifyResult } from './types';
 import * as privasysAnchors from './internal/anchors';
 import { checkQuoteBinding, useAttestation, type AttestationActions, type AttestationState } from './use-attestation';
 import { DEVELOPMENT, IMPOSTOR, PRODUCTION, certificate, keySha256, newKey, type Authority } from '../test/certificates';
@@ -155,6 +155,26 @@ describe('the badge', () => {
     });
 });
 
+describe('a page that names an app', () => {
+    const genuine = { ...idle, result: report('q'), quoteVerify: yes };
+    const badge = (expected: AttestationExpectations) => attestationStatusOf(computeAppSummary(genuine, expected), true);
+
+    it('is not verified when nothing about the app is known', () => {
+        for (const expected of [{}, { appId: '', workloadImageDigest: '' }, { toolsDigest: undefined }]) {
+            expect(badge(expected)).toEqual({ status: 'failed', reason: 'App not known' });
+        }
+        expect(badge({ appId: IDENTITY[ARC + '4.1'] }).status).toBe('verified');
+        expect(badge({ workloadImageDigest: IDENTITY[ARC + '4.2'] }).status).toBe('verified');
+        expect(badge({ modelDigest: IDENTITY[ARC + '5.4.5'] }).status).toBe('verified');
+        expect(badge({ modelDigest: '00'.repeat(32) }).reason).toBe('Digest mismatch');
+    });
+
+    it('does not hide another reason', () => {
+        expect(attestationStatusOf(computeAppSummary({ ...genuine, quoteVerify: no }, {}), true).reason).toBe('Quote failed');
+        expect(computeAppSummary({ ...genuine, verifying: true }, {}).ready).toBe(false);
+    });
+});
+
 describe('the binding', () => {
     const of = async (shape: Shape, sent: string) => {
         const { status, ownContext } = await checkQuoteBinding(report('q', false, shape), sent);
@@ -249,6 +269,27 @@ describe('the certificates and the app\'s own quote', () => {
         const changed = '-----BEGIN CERTIFICATE-----\n' + bytes.toString('base64') + '\n-----END CERTIFICATE-----';
         const listed = listOf({ ...main, [ARC + '4.1']: 'a0' + 'a1'.repeat(15) });
         expect(await reasonOf({ over: { pem: changed, extensions: listed } })).toBe('Certificate not valid');
+    });
+
+    it('refuses a report with one certificate of each platform', async () => {
+        for (const shape of [{ app: { by: DEVELOPMENT } }, { app: true, over: { pem: certificate(DEVELOPMENT, MACHINE, OS) } }]) {
+            const checked = await checkQuoteBinding(report('q', false, shape), SENT, true);
+            expect(checked).toMatchObject({ status: 'error', reason: 'Certificate not valid', problem: expect.stringContaining('the other one is from production') });
+        }
+    });
+
+    it('names the platform, and the badge and the report show the test one', async () => {
+        const test = { app: { by: DEVELOPMENT }, over: { pem: certificate(DEVELOPMENT, MACHINE, OS) } };
+        const show = async (shape: Shape) => {
+            const result = report('q', false, shape);
+            const quoteBinding = await checkQuoteBinding(result, SENT, true);
+            const status = attestationStatusOf(computeAttestationSummary({ ...idle, result, quoteVerify: yes, quoteBinding }, undefined), true);
+            const box = render(<AttestationResultView result={result} sentChallenge={SENT} acceptDevelopmentFleet />);
+            await act(async () => { await new Promise((done) => setTimeout(done, 20)); });
+            return [quoteBinding.platform, status.status, render(<AttestationStatusBadge {...status} />).textContent, box.textContent!.includes('belongs to the Privasys test platform')];
+        };
+        expect(await show(test)).toEqual(['development', 'verified', '✓ VerifiedTest platform', true]);
+        expect(await show({ app: true })).toEqual(['production', 'verified', '✓ Verified', false]);
     });
 
     it('accepts the test platform, and still production, only when asked to', async () => {

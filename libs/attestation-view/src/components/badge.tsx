@@ -54,16 +54,22 @@ export type AttestationBadgeStatus = 'verifying' | 'verified' | 'failed' | 'unav
 export function attestationStatusOf(
     summary: AttestationSummary,
     hasTarget: boolean
-): { status: AttestationBadgeStatus; reason?: string } {
+): { status: AttestationBadgeStatus; reason?: string; testPlatform?: boolean } {
     if (!hasTarget) return { status: 'unavailable' };
     if (!summary.ready) return { status: 'verifying' };
-    if (summary.quoteOk && summary.digestsOk) return { status: 'verified' };
+    const test = summary.testPlatform ? { testPlatform: true } : {};
+    if (summary.quoteOk && summary.digestsOk) return { status: 'verified', ...test };
     const reason = summary.error
         ? summary.reason ?? 'Attestation error'
         : !summary.quoteOk
             ? summary.reason ?? 'Quote failed'
             : 'Digest mismatch';
-    return { status: 'failed', reason };
+    return { status: 'failed', reason, ...test };
+}
+
+/** Beside every result about the Privasys test platform. */
+export function TestPlatformBadge() {
+    return <Badge tone='warn'>Test platform</Badge>;
 }
 
 /**
@@ -74,6 +80,7 @@ export function attestationStatusOf(
 export function AttestationStatusBadge({
     status,
     reason,
+    testPlatform,
     verifiedLabel = 'Verified',
     verifyingLabel = 'Verifying…',
     unavailableLabel = 'Not attested',
@@ -82,6 +89,8 @@ export function AttestationStatusBadge({
     status: AttestationBadgeStatus;
     /** Failure detail; shown when status is 'failed' and no failedLabel. */
     reason?: string;
+    /** The result is about the test platform, which is then said beside it. */
+    testPlatform?: boolean;
     verifiedLabel?: string;
     verifyingLabel?: string;
     unavailableLabel?: string;
@@ -89,9 +98,9 @@ export function AttestationStatusBadge({
 }) {
     switch (status) {
         case 'verified':
-            return <Badge tone='ok' className={className}>{'✓'} {verifiedLabel}</Badge>;
+            return <><Badge tone='ok' className={className}>{'✓'} {verifiedLabel}</Badge>{testPlatform && <TestPlatformBadge />}</>;
         case 'failed':
-            return <Badge tone='err' className={className}>{'✗'} {reason ?? 'Not verified'}</Badge>;
+            return <><Badge tone='err' className={className}>{'✗'} {reason ?? 'Not verified'}</Badge>{testPlatform && <TestPlatformBadge />}</>;
         case 'unavailable':
             return <Badge tone='warn' className={className}>{unavailableLabel}</Badge>;
         default:

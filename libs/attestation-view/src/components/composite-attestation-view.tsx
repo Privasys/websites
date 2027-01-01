@@ -61,6 +61,8 @@ export interface AttestationSummary {
     error?: string;
     /** Why quoteOk is false, short enough for a badge. */
     reason?: string;
+    /** The report is about a machine of the Privasys test platform. */
+    testPlatform?: boolean;
 }
 
 // Back-compat internal alias.
@@ -76,7 +78,8 @@ export function CompositeAttestationView({ targets, autoInspect = true, attestTo
                 && cur.quoteOk === summary.quoteOk
                 && cur.digestsOk === summary.digestsOk
                 && cur.error === summary.error
-                && cur.reason === summary.reason) {
+                && cur.reason === summary.reason
+                && cur.testPlatform === summary.testPlatform) {
                 return prev;
             }
             return { ...prev, [id]: summary };
@@ -190,7 +193,7 @@ function AttestationRow({
     const summary = computeAttestationSummary(state, target.expectations);
     useEffect(() => {
         onSummary(summary);
-    }, [onSummary, summary.ready, summary.quoteOk, summary.digestsOk, summary.error, summary.reason]);
+    }, [onSummary, summary.ready, summary.quoteOk, summary.digestsOk, summary.error, summary.reason, summary.testPlatform]);
 
     const panelId = `attest-row-${target.id}`;
     return (
@@ -275,8 +278,11 @@ function ChevronIcon({ open }: { open: boolean }) {
 }
 
 function RowStatus({ summary }: { summary: RowSummary }) {
-    const { status, reason } = attestationStatusOf(summary, true);
-    return <AttestationStatusBadge status={status} reason={reason} />;
+    return (
+        <span className='flex shrink-0 items-center gap-1.5'>
+            <AttestationStatusBadge {...attestationStatusOf(summary, true)} />
+        </span>
+    );
 }
 
 /**
@@ -291,7 +297,7 @@ function RowStatus({ summary }: { summary: RowSummary }) {
  * success: it is awaited (not ready) or it is a failure with a reason.
  *
  * Without expectations the summary says that the report is genuine, not which
- * app it is about: pass at least the app id wherever it is known.
+ * app it is about: a page that names an app uses {@link computeAppSummary}.
  */
 export function computeAttestationSummary(
     state: AttestationState,
@@ -346,5 +352,16 @@ export function computeAttestationSummary(
         ];
         digestsOk = checks.every(([oid, want]) => !want || values?.get(oid) === norm(want));
     }
-    return { ready: true, quoteOk, digestsOk, reason };
+    return { ready: true, quoteOk, digestsOk, reason, testPlatform: state.quoteBinding?.platform === 'development' };
+}
+
+/**
+ * {@link computeAttestationSummary} for a page that says which app the report is
+ * about. With neither its app id nor its image nor its model known, a genuine
+ * report could be another app's: the result is then "App not known".
+ */
+export function computeAppSummary(state: AttestationState, expected: AttestationExpectations): AttestationSummary {
+    const summary = computeAttestationSummary(state, expected);
+    if (!summary.quoteOk || expected.appId || expected.workloadImageDigest || expected.modelDigest) return summary;
+    return { ...summary, quoteOk: false, reason: 'App not known' };
 }

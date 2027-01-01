@@ -15,7 +15,7 @@ import { PRIVASYS_OID, TEXT_OIDS } from '../types';
 import { hexToPrintableText } from '../internal/use-copy';
 import { attestationModeOf, checkQuoteBinding, type QuoteBinding } from '../use-attestation';
 import { FieldRow } from './field-row';
-import { Badge } from './badge';
+import { Badge, TestPlatformBadge } from './badge';
 
 // Read-only renderer for an AttestationResult.
 //
@@ -149,6 +149,13 @@ export function AttestationResultView({
             {error && !loading && (
                 <div role='alert' className='rounded-xl border border-red-200/50 bg-red-50/40 p-4 text-sm text-red-700 dark:border-red-500/20 dark:bg-red-900/10 dark:text-red-300'>
                     <strong>The last check failed.</strong> {error} The report below is from an earlier check.
+                </div>
+            )}
+
+            {binding?.platform === 'development' && (
+                <div role='note' className='flex flex-wrap items-center gap-2 rounded-xl border border-amber-200/50 bg-amber-50/40 p-4 text-sm text-amber-900 dark:border-amber-500/20 dark:bg-amber-900/10 dark:text-amber-200'>
+                    <TestPlatformBadge />
+                    This machine belongs to the Privasys test platform, not to production.
                 </div>
             )}
 
