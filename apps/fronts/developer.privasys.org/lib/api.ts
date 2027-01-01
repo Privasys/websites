@@ -1410,8 +1410,8 @@ export function upsertAppSupportMember(
     token: string,
     appId: string,
     member: { sub: string; role: SupportRole; email?: string; name?: string }
-): Promise<{ members: AppSupportMember[] }> {
-    return request<{ members: AppSupportMember[] }>(`/api/v1/apps/${encodeURIComponent(appId)}/support-team`, token, {
+): Promise<{ members: AppSupportMember[]; /** They have no Privasys ID account, so they hold no role. */ no_account?: boolean }> {
+    return request<{ members: AppSupportMember[]; no_account?: boolean }>(`/api/v1/apps/${encodeURIComponent(appId)}/support-team`, token, {
         method: 'POST',
         body: JSON.stringify(member)
     });

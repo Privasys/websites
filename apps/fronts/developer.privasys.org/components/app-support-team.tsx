@@ -19,6 +19,7 @@ export function SupportTeamSection({ appId, token }: { appId: string; token: str
     const confirm = useConfirm();
     const [members, setMembers] = useState<AppSupportMember[] | null>(null);
     const [error, setError] = useState<string | null>(null);
+    const [noAccount, setNoAccount] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
     const [newSub, setNewSub] = useState('');
     const [newEmail, setNewEmail] = useState('');
@@ -31,12 +32,14 @@ export function SupportTeamSection({ appId, token }: { appId: string; token: str
             .catch(e => setError(e instanceof Error ? e.message : 'Failed to load the support team'));
     }, [token, appId]);
 
-    async function run(action: () => Promise<{ members: AppSupportMember[] }>) {
+    async function run(action: () => Promise<{ members: AppSupportMember[]; no_account?: boolean }>, saved?: string) {
         setBusy(true);
         setError(null);
+        setNoAccount(null);
         try {
             const r = await action();
             setMembers(r.members);
+            if (saved && r.no_account) setNoAccount(saved);
             return true;
         } catch (e) {
             setError(e instanceof Error ? e.message : 'The support team could not be changed');
@@ -54,7 +57,7 @@ export function SupportTeamSection({ appId, token }: { appId: string; token: str
             sub, role: newRole,
             email: newEmail.trim() || undefined,
             name: newName.trim() || undefined
-        }));
+        }), newName.trim() || newEmail.trim() || sub);
         if (ok) { setNewSub(''); setNewEmail(''); setNewName(''); }
     }
 
@@ -75,6 +78,11 @@ export function SupportTeamSection({ appId, token }: { appId: string; token: str
             {error && (
                 <div className="mt-3 p-2.5 rounded-lg bg-red-50 dark:bg-red-900/20 text-sm text-red-700 dark:text-red-300">
                     {error}
+                </div>
+            )}
+            {noAccount && (
+                <div role="status" className="mt-3 p-2.5 rounded-lg bg-amber-50 dark:bg-amber-900/20 text-sm text-amber-800 dark:text-amber-300 break-words">
+                    {noAccount} is saved, but no Privasys ID account has this Subject ID, so the role has no effect. Check the Subject ID: if it is wrong, remove this entry and add the person again.
                 </div>
             )}
             {members === null && !error && (
@@ -101,7 +109,7 @@ export function SupportTeamSection({ appId, token }: { appId: string; token: str
                                         onChange={(e) => run(() => upsertAppSupportMember(token, appId, {
                                             sub: m.sub, email: m.email || undefined, name: m.name || undefined,
                                             role: e.target.value as SupportRole
-                                        }))}
+                                        }), label)}
                                         className="text-xs px-2 py-1 rounded-lg border border-black/15 dark:border-white/15 bg-transparent disabled:opacity-40"
                                     >
                                         {SUPPORT_ROLES.map(r => <option key={r.value} value={r.value}>{r.label}</option>)}
