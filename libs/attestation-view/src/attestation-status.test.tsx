@@ -330,6 +330,35 @@ describe('the full report', () => {
         expect(verified).not.toContain('Signature not checked');
     });
 
+    const settled = async (sent: string, shape: Shape) => {
+        const box = render(<AttestationResultView result={report('q', false, shape)} sentChallenge={sent} />);
+        await act(async () => { await new Promise((done) => setTimeout(done, 20)); });
+        return box;
+    };
+
+    it('shows the challenge this browser sent, and another one as the service\'s', async () => {
+        const other = 'cd'.repeat(32);
+        const same = (await settled(SENT, {})).textContent;
+        expect(same).toContain(`Challenge sent:${SENT}`);
+        expect(same).not.toContain('Challenge named by the service');
+        const wrong = (await settled(SENT, { challenge: other })).textContent;
+        expect(wrong).toContain(`Challenge sent:${SENT}`);
+        expect(wrong).toContain(`Challenge named by the service:${other}`);
+    });
+
+    it('is amber and says who chose the context when the challenge is not 32 bytes', async () => {
+        const banner = (box: HTMLElement) => box.querySelector('section')!;
+        const own = banner(await settled(SENT, {}));
+        expect(own.className).toContain('emerald');
+        expect(own.textContent).toContain('connection binding verified');
+        const short = 'ab'.repeat(16);
+        const box = banner(await settled(short, { challenge: short }));
+        expect(box.className).toContain('amber');
+        expect(box.className).not.toContain('emerald');
+        expect(box.textContent).toContain('The service chose the context');
+        expect(box.textContent).not.toMatch(/binding verified|you chose|using your challenge/);
+    });
+
     it('says when the last check failed and the report is an earlier one', () => {
         expect(text({ error: 'down' })).toContain('The report below is from an earlier check');
         expect(text({})).not.toContain('earlier check');

@@ -146,8 +146,12 @@ export function AttestationResultView({
                 </div>
             )}
 
-            {result.challenge_mode && result.challenge && (
-                <ChallengeBanner result={result} reportDataCheck={reportDataCheck} />
+            {result.challenge_mode && (sentChallenge || result.challenge) && (
+                <ChallengeBanner
+                    sentChallenge={sentChallenge}
+                    namedChallenge={result.challenge}
+                    reportDataCheck={reportDataCheck}
+                />
             )}
 
             {(onRefresh || onReset || showChallengeEditor) && (
@@ -297,7 +301,8 @@ export function AttestationResultView({
 type ReportDataCheck =
     | { state: 'idle' }
     | { state: 'verifying' }
-    | { state: 'match'; computed: string; actual: string }
+    // ownContext false: the service chose the context, not the visitor.
+    | { state: 'match'; computed: string; actual: string; ownContext: boolean }
     | { state: 'mismatch'; computed: string; actual: string }
     | { state: 'error' };
 
@@ -315,7 +320,7 @@ function useReportDataCheck(result: AttestationResult, sentChallenge: string): R
             if (cancelled) return;
             setCheck(r.status === 'error'
                 ? { state: 'error' }
-                : { state: r.status, computed: r.computed!, actual: r.actual! });
+                : { state: r.status, computed: r.computed!, actual: r.actual!, ownContext: r.ownContext === true });
         });
         return () => {
             cancelled = true;
@@ -326,20 +331,26 @@ function useReportDataCheck(result: AttestationResult, sentChallenge: string): R
 }
 
 function ChallengeBanner({
-    result,
+    sentChallenge,
+    namedChallenge,
     reportDataCheck
 }: {
-    result: AttestationResult;
+    sentChallenge: string;
+    /** The challenge the report names. */
+    namedChallenge?: string;
     reportDataCheck: ReportDataCheck;
 }) {
+    const ownMatch = reportDataCheck.state === 'match' && reportDataCheck.ownContext;
+    const otherMatch = reportDataCheck.state === 'match' && !reportDataCheck.ownContext;
+    const namesAnother = Boolean(namedChallenge) && namedChallenge!.toLowerCase() !== sentChallenge.toLowerCase();
     const tone =
-        reportDataCheck.state === 'match'
+        ownMatch
             ? 'border-emerald-200/50 bg-emerald-50/40 text-emerald-900 dark:border-emerald-500/20 dark:bg-emerald-900/10 dark:text-emerald-200'
             : reportDataCheck.state === 'mismatch' || reportDataCheck.state === 'error'
                 ? 'border-red-200/50 bg-red-50/40 text-red-900 dark:border-red-500/20 dark:bg-red-900/10 dark:text-red-200'
                 : 'border-amber-200/50 bg-amber-50/40 text-amber-900 dark:border-amber-500/20 dark:bg-amber-900/10 dark:text-amber-200';
     const iconColor =
-        reportDataCheck.state === 'match'
+        ownMatch
             ? 'text-emerald-600 dark:text-emerald-400'
             : reportDataCheck.state === 'mismatch' || reportDataCheck.state === 'error'
                 ? 'text-red-600 dark:text-red-400'
@@ -356,8 +367,11 @@ function ChallengeBanner({
                                 <Spinner /> Verifying...
                             </Badge>
                         )}
-                        {reportDataCheck.state === 'match' && (
+                        {ownMatch && (
                             <Badge tone='ok'>{'\u2713 Match - connection binding verified'}</Badge>
+                        )}
+                        {otherMatch && (
+                            <Badge tone='warn'>Not bound to your challenge</Badge>
                         )}
                         {reportDataCheck.state === 'mismatch' && (
                             <Badge tone='err'>✗ Mismatch</Badge>
@@ -372,6 +386,12 @@ function ChallengeBanner({
                                 ? 'The report data could not be verified in your browser (the response names another challenge, or a value is missing or has the wrong length). The quote’s binding to the verifier’s connection could not be confirmed: do not trust this enclave’s identity until this is resolved.'
                                 : 'Report data mismatch. The quote’s ReportData is not SHA-512( SHA-256(public_key) || context || hctx ) for this certificate, your challenge and the exporter value the verifying service supplied, so the quote was not bound to that connection. This is a serious failure: do not trust this enclave’s identity. See the hash comparison in the quote section below.'}
                         </p>
+                    ) : otherMatch ? (
+                        <p className='mb-2 text-[11px] font-medium'>
+                            The service chose the context, because your challenge is not 32 bytes long.
+                            The quote is bound to the verifier&rsquo;s connection, but not to your challenge.
+                            To check that too, use a challenge of 32 bytes (64 hex characters).
+                        </p>
                     ) : (
                         <p className='mb-2 text-[11px] opacity-70'>
                             The verifying service opened a TLS 1.3 connection to the enclave and asked for
@@ -384,8 +404,16 @@ function ChallengeBanner({
                     )}
                     <div className='mb-1 text-[11px] opacity-70'>Challenge sent:</div>
                     <code className='block break-all rounded bg-black/5 dark:bg-white/10 px-2 py-1 font-mono text-[11px]'>
-                        {result.challenge}
+                        {sentChallenge || 'none'}
                     </code>
+                    {namesAnother && (
+                        <>
+                            <div className='mb-1 mt-2 text-[11px] opacity-70'>Challenge named by the service:</div>
+                            <code className='block break-all rounded bg-black/5 dark:bg-white/10 px-2 py-1 font-mono text-[11px]'>
+                                {namedChallenge}
+                            </code>
+                        </>
+                    )}
                 </div>
             </div>
         </section>
@@ -1031,7 +1059,7 @@ function VerificationCodeSection({
                 Copy this snippet and paste it in your browser&rsquo;s developer console to
                 independently verify that <code className='text-[11px]'>{formula} == report_data</code>
                 {challenge
-                    ? '. The context is the challenge you chose; the exporter value is supplied by the verifying service that held the TLS connection, since browsers expose no TLS exporter.'
+                    ? '. The context is your challenge when that is 32 bytes long; the exporter value is supplied by the verifying service that held the TLS connection, since browsers expose no TLS exporter.'
                     : '. This shows the quote commits to the certificate key and to the quote minute.'}
             </p>
             <pre className='max-h-56 overflow-y-auto whitespace-pre-wrap break-all rounded-lg bg-black/5 p-3 font-mono text-[11px] dark:bg-white/5'>
