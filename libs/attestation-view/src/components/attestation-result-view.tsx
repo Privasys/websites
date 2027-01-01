@@ -245,6 +245,7 @@ export function AttestationResultView({
             {result.quote && (
                 <QuoteSection
                     quote={result.quote}
+                    refused={refused}
                     quoteVerify={quoteVerify}
                     quoteVerifying={quoteVerifying}
                     quoteVerifyError={quoteVerifyError}
@@ -272,6 +273,7 @@ export function AttestationResultView({
                 <QuoteSection
                     title={`Workload ${result.app_quote.type || 'Attestation Quote'}`}
                     quote={result.app_quote}
+                    refused={refused}
                     quoteVerify={quoteVerify}
                     quoteVerifying={quoteVerifying}
                     quoteVerifyError={quoteVerifyError}
@@ -522,6 +524,7 @@ function ChallengeEditor({
 function QuoteSection({
     title,
     quote,
+    refused,
     quoteVerify,
     quoteVerifying,
     quoteVerifyError,
@@ -531,6 +534,8 @@ function QuoteSection({
 }: {
     title?: string;
     quote: NonNullable<AttestationResult['quote']>;
+    /** The browser's own check failed: a good signature is then no good news. */
+    refused: boolean;
     quoteVerify?: QuoteVerifyResult | null;
     quoteVerifying?: boolean;
     quoteVerifyError?: string | null;
@@ -630,14 +635,17 @@ function QuoteSection({
                     {!quote.is_mock && !quoteVerifying && !quoteVerify && !quoteVerifyError && (
                         <Badge tone='neutral'>Signature not checked</Badge>
                     )}
-                    {quoteVerify?.success && (
+                    {quoteVerify?.success && refused && (
+                        <Badge tone='neutral'>Signature valid</Badge>
+                    )}
+                    {quoteVerify?.success && !refused && (
                         <Badge tone='ok'>{`\u2713 Verified - ${quoteVerify.message || `${quoteVerify.teeType?.toUpperCase() || 'Quote'} signature valid`}`}</Badge>
                     )}
                     {quoteVerify && !quoteVerify.success && (
                         <Badge tone='err'>{`\u2717 ${quoteVerify.error || 'Verification failed'}`}</Badge>
                     )}
                     {quoteVerify?.tcbStatus && (
-                        <Badge tone={quoteVerify.tcbStatus === 'Revoked' ? 'err' : (quoteVerify.tcbStatus === 'UpToDate' || quoteVerify.tcbStatus === 'SWHardeningNeeded') && quoteVerify.success ? 'ok' : 'warn'}>
+                        <Badge tone={quoteVerify.tcbStatus === 'Revoked' ? 'err' : refused ? 'neutral' : (quoteVerify.tcbStatus === 'UpToDate' || quoteVerify.tcbStatus === 'SWHardeningNeeded') && quoteVerify.success ? 'ok' : 'warn'}>
                             {`TCB: ${quoteVerify.tcbStatus}`}
                         </Badge>
                     )}
@@ -658,7 +666,7 @@ function QuoteSection({
                         badge={
                             <>
                                 {f.label === 'Report Data' && reportDataCheck.state === 'match'
-                                    ? <Badge tone='ok'>✓ Verified</Badge>
+                                    ? <Badge tone={refused ? 'neutral' : 'ok'}>{refused ? 'Fits its certificate' : '✓ Verified'}</Badge>
                                     : f.label === 'Report Data' && reportDataCheck.state === 'mismatch'
                                         ? <Badge tone='err'>✗ Mismatch</Badge>
                                         : f.label === 'Report Data' && reportDataCheck.state === 'error'

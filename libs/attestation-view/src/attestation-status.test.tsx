@@ -371,6 +371,13 @@ describe('the badge over real requests', () => {
         expect(now().badge.status).toBe('verified');
     });
 
+    it('says that the app is not running', async () => {
+        const { now } = start();
+        await (await call(0)).answer(409);
+        expect(now().state.error).toBe('Attest request failed: 409. The app is not running, so there is nothing to check.');
+        expect(now().badge).toEqual({ status: 'failed', reason: 'Attestation error' });
+    });
+
     it('fails after a failed re-check, with the earlier report still there', async () => {
         const { now } = start();
         await attest(0, 'a');
@@ -647,6 +654,39 @@ describe('the full report', () => {
         const other = await show({ app: true, quote: { ...quote, report_data: '00'.repeat(64) }, over: { os_release, gpu_attestation } });
         expect(other).toContain('This report is not verified.');
         expect(other).not.toMatch(/matches expected|Measurements match|binding verified|event log verified|genuine NVIDIA|matched \(RIM\)/);
+    });
+
+    it('has no green badge on a refused report, whatever the servers say', async () => {
+        const gpu_attestation = { verified: true, measurements_verified: true };
+        const os_release = { url: 'https://x', tag: 'v1', status: 'verified' };
+        const show = async (shape: Shape, quoteVerify: QuoteVerifyResult) => {
+            const box = render(<AttestationResultView
+                result={report('q', false, { ...shape, over: { gpu_attestation, os_release } })} sentChallenge={SENT}
+                quoteVerify={quoteVerify} expectations={{ appId: IDENTITY[ARC + '4.1'] }}
+            />);
+            await act(async () => { await new Promise((done) => setTimeout(done, 20)); });
+            const badges = [...box.querySelectorAll('span.rounded-full')];
+            return {
+                green: badges.filter((b) => b.className.includes('emerald')).map((b) => b.textContent),
+                red: badges.filter((b) => b.className.includes('bg-red')).map((b) => b.textContent),
+                neutral: badges.filter((b) => b.className.includes('bg-black/5')).map((b) => b.textContent)
+            };
+        };
+        const upToDate = { ...yes, tcbStatus: 'UpToDate' };
+        const good = await show({ app: true }, upToDate);
+        expect(good.green).toEqual(expect.arrayContaining(['TCB: UpToDate', expect.stringContaining('✓ Verified')]));
+        for (const broken of [{ app: { measured: 1 } }, { app: true, quote: { report_data: '00'.repeat(64) } }]) {
+            const bad = await show(broken, upToDate);
+            expect(bad.green).toEqual([]);
+            expect(bad.red.length).toBeGreaterThan(0);
+            // The machine's quote and the app's own one.
+            expect(bad.neutral.filter((b) => b === 'Signature valid')).toHaveLength(2);
+            expect(bad.neutral.filter((b) => b === 'TCB: UpToDate')).toHaveLength(2);
+            const revoked = await show(broken, { ...no, tcbStatus: 'Revoked' });
+            expect(revoked.green).toEqual([]);
+            expect(revoked.red).toEqual(expect.arrayContaining(['TCB: Revoked', '✗ Verification failed']));
+            expect(revoked.neutral).not.toContain('Signature valid');
+        }
     });
 
     it('says when the last check failed and the report is an earlier one', () => {

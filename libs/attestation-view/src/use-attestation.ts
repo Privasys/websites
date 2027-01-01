@@ -187,6 +187,9 @@ export function useAttestation(target: AttestationTarget): [AttestationState, At
             if (tokenValue) headers.Authorization = `Bearer ${tokenValue}`;
             const data = await inTime('the attestation service', async (signal): Promise<AttestationResult> => {
                 const res = await fetch(url, { headers, signal });
+                if (res.status === 409) {
+                    throw new Error('Attest request failed: 409. The app is not running, so there is nothing to check.');
+                }
                 if (!res.ok) {
                     throw new Error(`Attest request failed: ${res.status} ${res.statusText}`);
                 }
