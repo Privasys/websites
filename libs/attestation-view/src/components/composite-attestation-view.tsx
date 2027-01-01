@@ -53,10 +53,12 @@ export interface CompositeAttestationViewProps {
  * against exactly the same logic the composite view uses.
  */
 export interface AttestationSummary {
-    ready: boolean;     // an inspection has completed (success or hard error)
-    quoteOk: boolean;   // verify-quote returned ok
+    ready: boolean;     // there is a verdict: no request runs and no answer is awaited
+    quoteOk: boolean;   // the attestation server answered success for the report shown
     digestsOk: boolean; // every supplied expectation matched its OID
     error?: string;
+    /** Why quoteOk is false, short enough for a badge. */
+    reason?: string;
 }
 
 // Back-compat internal alias.
@@ -71,7 +73,8 @@ export function CompositeAttestationView({ targets, autoInspect = true, attestTo
             if (cur && cur.ready === summary.ready
                 && cur.quoteOk === summary.quoteOk
                 && cur.digestsOk === summary.digestsOk
-                && cur.error === summary.error) {
+                && cur.error === summary.error
+                && cur.reason === summary.reason) {
                 return prev;
             }
             return { ...prev, [id]: summary };
@@ -142,8 +145,9 @@ function SummaryBanner({ total, ready, allOk }: { total: number; ready: number; 
     }
     return (
         <div className='rounded-xl border border-red-300/40 bg-red-50/40 p-4 text-sm text-red-700 dark:border-red-500/20 dark:bg-red-900/10 dark:text-red-300'>
-            <strong>One or more components failed attestation.</strong> See the per-row details
-            below for which quotes did not verify or which digests did not match.
+            <strong>One or more components are not verified.</strong> See the per-row details
+            below for which quotes did not verify or were not checked, and which digests did
+            not match.
         </div>
     );
 }
@@ -180,7 +184,7 @@ function AttestationRow({
     const summary = computeAttestationSummary(state, target.expectations);
     useEffect(() => {
         onSummary(summary);
-    }, [onSummary, summary.ready, summary.quoteOk, summary.digestsOk, summary.error]);
+    }, [onSummary, summary.ready, summary.quoteOk, summary.digestsOk, summary.error, summary.reason]);
 
     const panelId = `attest-row-${target.id}`;
     return (
@@ -234,6 +238,7 @@ function AttestationRow({
                             quoteVerifyError={state.quoteVerifyError}
                             expectations={target.expectations}
                             loading={state.loading}
+                            error={state.error}
                             challenge={state.challenge}
                             onChallengeChange={actions.setChallenge}
                             onRegenerateChallenge={actions.regenerateChallenge}
@@ -270,24 +275,39 @@ function RowStatus({ summary }: { summary: RowSummary }) {
  * Roll up a {@link useAttestation} state into an {@link AttestationSummary}:
  * quote-signature validity AND every supplied expected digest matching its
  * OID extension. Exported for consumers that render their own status UI.
+ *
+ * quoteOk needs the attestation server's own answer for the report shown. A
+ * missing answer is never a success: it is awaited (not ready) or it is a
+ * failure with a reason.
  */
 export function computeAttestationSummary(
     state: AttestationState,
     expectations: AttestationExpectations | undefined
 ): AttestationSummary {
-    const ready = Boolean(state.result || state.error);
-    if (!ready) {
-        return { ready: false, quoteOk: false, digestsOk: false };
+    const pending = { ready: false, quoteOk: false, digestsOk: false };
+    if (state.loading || state.verifying) return pending;
+    // Also with an earlier report still shown: that report is not the answer
+    // to the check that just failed.
+    if (state.error) return { ...pending, ready: true, error: state.error };
+    if (!state.result) return pending;
+
+    const quote = state.result.quote;
+    let reason: string | undefined;
+    if (!quote?.raw_base64) {
+        reason = 'No quote';
+    } else if (quote.is_mock) {
+        reason = 'Mock quote';
+    } else if (state.quoteVerifyError || state.quoteCheckable === false) {
+        reason = 'Signature not checked';
+    } else if (!state.quoteVerify) {
+        return pending;
+    } else if (state.quoteVerify.success !== true) {
+        reason = 'Quote failed';
     }
-    if (state.error && !state.result) {
-        return { ready: true, quoteOk: false, digestsOk: false, error: state.error };
-    }
-    const quoteOk = !state.quoteVerifyError
-        && (!state.verifying)
-        && (state.quoteVerify ? state.quoteVerify.success : true);
+    const quoteOk = !reason;
 
     let digestsOk = true;
-    if (expectations && state.result) {
+    if (expectations) {
         // A co-located container app presents its OWN leaf: its identity
         // lands in `app_extensions`, while `extensions` carries the hosting
         // enclave's (and is empty for some app types). Look the app's arc up
@@ -318,5 +338,5 @@ export function computeAttestationSummary(
             }
         }
     }
-    return { ready: true, quoteOk, digestsOk };
+    return { ready: true, quoteOk, digestsOk, reason };
 }

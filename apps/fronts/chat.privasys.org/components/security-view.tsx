@@ -3,6 +3,7 @@
 import * as React from 'react';
 import {
     AttestationResultView,
+    computeAttestationSummary,
     useAttestation
 } from '@privasys/attestation-view';
 import type {
@@ -104,15 +105,12 @@ function AIAttestation({
         autoVerifyQuote: Boolean(verifyQuoteUrl)
     });
 
+    const { ready, quoteOk } = computeAttestationSummary(state, undefined);
     React.useEffect(() => {
         if (!onStatus) return;
         if (!attestUrl) { onStatus('failed'); return; }
-        if (!state.result && !state.error) { onStatus('verifying'); return; }
-        if (state.error && !state.result) { onStatus('failed'); return; }
-        if (verifyQuoteUrl) {
-            if (state.verifying || (!state.quoteVerify && !state.quoteVerifyError)) { onStatus('verifying'); return; }
-            if (state.quoteVerifyError || (state.quoteVerify && !state.quoteVerify.success)) { onStatus('failed'); return; }
-        }
+        if (!ready) { onStatus('verifying'); return; }
+        if (!quoteOk) { onStatus('failed'); return; }
         // The quote must also be BOUND to this TLS session. Without this the
         // pill claimed "Verified" while the report-data panel showed a
         // mismatch ("do not trust this enclave's identity") — a green badge on
@@ -127,7 +125,7 @@ function AIAttestation({
             return;
         }
         onStatus('verified');
-    }, [onStatus, attestUrl, verifyQuoteUrl, state.result, state.error, state.verifying, state.quoteVerify, state.quoteVerifyError]);
+    }, [onStatus, attestUrl, ready, quoteOk, state.result]);
 
     if (!attestUrl) {
         return (
@@ -170,6 +168,7 @@ function AIAttestation({
             quoteVerifyError={state.quoteVerifyError}
             expectations={expectations}
             loading={state.loading}
+            error={state.error}
             challenge={state.challenge}
             onChallengeChange={actions.setChallenge}
             onRegenerateChallenge={actions.regenerateChallenge}

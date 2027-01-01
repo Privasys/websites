@@ -61,7 +61,7 @@ export function attestationStatusOf(
     const reason = summary.error
         ? 'Attestation error'
         : !summary.quoteOk
-            ? 'Quote failed'
+            ? summary.reason ?? 'Quote failed'
             : 'Digest mismatch';
     return { status: 'failed', reason };
 }

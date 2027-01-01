@@ -50,6 +50,9 @@ export interface AttestationState {
     verifying: boolean;
     error: string | null;
     quoteVerifyError: string | null;
+    /** False when no attestation server is configured, so that no answer on
+     *  the quote signature will ever come. */
+    quoteCheckable?: boolean;
 }
 
 export interface AttestationActions {
@@ -88,7 +91,7 @@ async function resolveToken(
  * auto-fetch on mount; the consumer decides when to call inspect().
  */
 export function useAttestation(target: AttestationTarget): [AttestationState, AttestationActions] {
-    const [result, setResult] = useState<AttestationResult | null>(null);
+    const [result, setResultState] = useState<AttestationResult | null>(null);
     const [quoteVerify, setQuoteVerify] = useState<QuoteVerifyResult | null>(null);
     const [challenge, setChallenge] = useState<string>(() =>
         typeof window === 'undefined' ? '' : generateChallenge()
@@ -98,11 +101,32 @@ export function useAttestation(target: AttestationTarget): [AttestationState, At
     const [error, setError] = useState<string | null>(null);
     const [quoteVerifyError, setQuoteVerifyError] = useState<string | null>(null);
 
-    const inspect = useCallback(async (overrideChallenge?: string) => {
-        setLoading(true);
-        setError(null);
+    // The token sources of the last render. A page may pass new functions on
+    // every render; that must not start another request.
+    const tokens = useRef({ attest: target.token, verify: target.verifyQuoteToken ?? target.token });
+    useEffect(() => {
+        tokens.current = { attest: target.token, verify: target.verifyQuoteToken ?? target.token };
+    });
+
+    // The report shown, and the newest request of each kind. An answer is
+    // kept only when it comes from the newest request and belongs to the
+    // report shown: a late answer never lands on another report.
+    const resultRef = useRef<AttestationResult | null>(null);
+    const inspectRun = useRef(0);
+    const verifyRun = useRef(0);
+
+    const dropQuoteCheck = useCallback(() => {
+        verifyRun.current++;
+        setVerifying(false);
         setQuoteVerify(null);
         setQuoteVerifyError(null);
+    }, []);
+
+    const inspect = useCallback(async (overrideChallenge?: string) => {
+        const run = ++inspectRun.current;
+        setLoading(true);
+        setError(null);
+        dropQuoteCheck();
         try {
             // An explicit override lets a caller attest with a just-generated
             // challenge WITHOUT waiting for the setChallenge state update to
@@ -115,32 +139,37 @@ export function useAttestation(target: AttestationTarget): [AttestationState, At
                 ? `${target.attestUrl}${target.attestUrl.includes('?') ? '&' : '?'}challenge=${encodeURIComponent(trimmed)}`
                 : target.attestUrl;
             const headers: Record<string, string> = { Accept: 'application/json' };
-            const tokenValue = await resolveToken(target.token);
+            const tokenValue = await resolveToken(tokens.current.attest);
             if (tokenValue) headers.Authorization = `Bearer ${tokenValue}`;
             const res = await fetch(url, { headers });
             if (!res.ok) {
                 throw new Error(`Attest request failed: ${res.status} ${res.statusText}`);
             }
             const data: AttestationResult = await res.json();
-            setResult(data);
+            if (run !== inspectRun.current) return;
+            dropQuoteCheck();
+            resultRef.current = data;
+            setResultState(data);
         } catch (e) {
+            if (run !== inspectRun.current) return;
             setError(e instanceof Error ? e.message : 'Attestation failed');
         } finally {
-            setLoading(false);
+            if (run === inspectRun.current) setLoading(false);
         }
-    }, [challenge, target.attestUrl, target.token]);
+    }, [challenge, target.attestUrl, dropQuoteCheck]);
 
     const verifyQuoteSignature = useCallback(async () => {
-        const raw = result?.quote?.raw_base64;
+        const raw = resultRef.current?.quote?.raw_base64;
         if (!raw || !target.verifyQuoteUrl) return;
+        dropQuoteCheck();
+        const run = verifyRun.current;
         setVerifying(true);
-        setQuoteVerifyError(null);
         try {
             const headers: Record<string, string> = {
                 'Accept': 'application/json',
                 'Content-Type': 'application/json'
             };
-            const tokenValue = await resolveToken(target.verifyQuoteToken ?? target.token);
+            const tokenValue = await resolveToken(tokens.current.verify);
             if (tokenValue) headers.Authorization = `Bearer ${tokenValue}`;
             const res = await fetch(target.verifyQuoteUrl, {
                 method: 'POST',
@@ -154,19 +183,21 @@ export function useAttestation(target: AttestationTarget): [AttestationState, At
                 // reads as an error they caused.
                 throw new Error(tokenValue
                     ? 'The attestation server rejected the request: token missing or invalid.'
-                    : 'The attestation server requires a signed-in session. Everything above (certificate, measurements, report data binding) is verified locally in your browser; sign in to have the server check the quote signature too.');
+                    : 'Signature not checked: the attestation server requires a signed-in session. Everything above (certificate, measurements, report data binding) is verified locally in your browser; sign in to have the server check the quote signature too.');
             }
             if (!res.ok) {
                 throw new Error(`Verify request failed: ${res.status} ${res.statusText}`);
             }
             const data: QuoteVerifyResult = await res.json();
+            if (run !== verifyRun.current) return;
             setQuoteVerify(data);
         } catch (e) {
+            if (run !== verifyRun.current) return;
             setQuoteVerifyError(e instanceof Error ? e.message : 'Quote verification failed');
         } finally {
-            setVerifying(false);
+            if (run === verifyRun.current) setVerifying(false);
         }
-    }, [result, target.verifyQuoteUrl, target.token, target.verifyQuoteToken]);
+    }, [target.verifyQuoteUrl, dropQuoteCheck]);
 
     const regenerateChallenge = useCallback(() => {
         setChallenge(generateChallenge());
@@ -191,13 +222,13 @@ export function useAttestation(target: AttestationTarget): [AttestationState, At
     }, []);
 
     const reset = useCallback(() => {
-        setResult(null);
-        setQuoteVerify(null);
+        inspectRun.current++;
+        dropQuoteCheck();
+        resultRef.current = null;
+        setResultState(null);
         setError(null);
-        setQuoteVerifyError(null);
         setLoading(false);
-        setVerifying(false);
-    }, []);
+    }, [dropQuoteCheck]);
 
     // Auto-inspect on mount / whenever the attest URL changes. We track
     // the last URL we fired against so a re-render with the same URL
@@ -213,16 +244,22 @@ export function useAttestation(target: AttestationTarget): [AttestationState, At
 
     // Auto-verify the quote signature once a fresh result with a real
     // quote arrives (mock quotes are skipped, matching the previous
-    // inline implementation in the developer portal).
+    // inline implementation in the developer portal). Once per report; again
+    // only for another server or when a token source or a fixed token arrives.
+    const verifySource = target.verifyQuoteToken ?? target.token;
+    const verifyTokenKey = typeof verifySource === 'string' ? verifySource : Boolean(verifySource);
     useEffect(() => {
         if (!target.autoVerifyQuote) return;
         if (!result?.quote?.raw_base64 || result.quote.is_mock) return;
         if (!target.verifyQuoteUrl) return;
         void verifyQuoteSignature();
-    }, [target.autoVerifyQuote, target.verifyQuoteUrl, result, verifyQuoteSignature]);
+    }, [target.autoVerifyQuote, target.verifyQuoteUrl, verifyTokenKey, result, verifyQuoteSignature]);
 
     return [
-        { result, quoteVerify, challenge, loading, verifying, error, quoteVerifyError },
+        {
+            result, quoteVerify, challenge, loading, verifying, error, quoteVerifyError,
+            quoteCheckable: Boolean(target.verifyQuoteUrl)
+        },
         { inspect, verifyQuoteSignature, regenerateChallenge, newChallenge, setChallenge: setChallengeAction, reset }
     ];
 }

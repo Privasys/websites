@@ -116,6 +116,7 @@ export function AttestationTab({ connection }: { connection: ConnectionConfig })
                 onChallengeChange={actions.setChallenge}
                 onRegenerateChallenge={actions.regenerateChallenge}
                 loading={state.loading}
+                error={state.error}
                 verifyQuoteUrl={verifyQuoteUrl}
             />
         </div>

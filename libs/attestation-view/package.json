@@ -1,6 +1,6 @@
 {
     "name": "@privasys/attestation-view",
-    "version": "0.1.0",
+    "version": "0.2.0",
     "license": "AGPL-3.0",
     "repository": {
         "type": "git",
@@ -14,7 +14,8 @@
         ".": "./src/index.ts"
     },
     "files": [
-        "src"
+        "src",
+        "!src/**/*.test.tsx"
     ],
     "peerDependencies": {
         "react": ">=19",

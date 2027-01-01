@@ -772,6 +772,8 @@ function AttestationTab({ appId, app, token, deployments, versions }: { appId: s
                 <AttestationResultView
                     result={state.result}
                     quoteVerify={state.quoteVerify}
+                    loading={state.loading}
+                    error={state.error}
                     onRefresh={() => void actions.inspect()}
                     onReset={() => void actions.newChallenge()}
                     extra={(() => {

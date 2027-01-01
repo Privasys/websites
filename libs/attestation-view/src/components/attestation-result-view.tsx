@@ -90,6 +90,7 @@ export function AttestationResultView({
     onChallengeChange,
     onRegenerateChallenge,
     loading,
+    error,
     verifyQuoteUrl
 }: {
     result: AttestationResult;
@@ -121,6 +122,8 @@ export function AttestationResultView({
     /** True while a re-inspect is in flight - disables Refresh and
      *  surfaces a spinner. */
     loading?: boolean;
+    /** Why the last check failed, while an earlier report is still shown. */
+    error?: string | null;
     /** Full URL of the attestation server's verify-quote endpoint
      *  (e.g. `https://as.privasys.org/verify-quote`). When provided,
      *  the copy-paste verification snippet at the bottom of the view
@@ -133,6 +136,12 @@ export function AttestationResultView({
 
     return (
         <div className='space-y-6'>
+            {error && !loading && (
+                <div role='alert' className='rounded-xl border border-red-200/50 bg-red-50/40 p-4 text-sm text-red-700 dark:border-red-500/20 dark:bg-red-900/10 dark:text-red-300'>
+                    <strong>The last check failed.</strong> {error} The report below is from an earlier check.
+                </div>
+            )}
+
             {result.challenge_mode && result.challenge && (
                 <ChallengeBanner result={result} reportDataCheck={reportDataCheck} />
             )}
@@ -575,6 +584,9 @@ function QuoteSection({
                     {quoteVerifying && (
                         <Badge tone='neutral'><Spinner /> Verifying...</Badge>
                     )}
+                    {!quote.is_mock && !quoteVerifying && !quoteVerify && !quoteVerifyError && (
+                        <Badge tone='neutral'>Signature not checked</Badge>
+                    )}
                     {quoteVerify?.success && (
                         <Badge tone='ok'>{`\u2713 Verified - ${quoteVerify.message || `${quoteVerify.teeType?.toUpperCase() || 'Quote'} signature valid`}`}</Badge>
                     )}
@@ -582,7 +594,7 @@ function QuoteSection({
                         <Badge tone='err'>{`\u2717 ${quoteVerify.error || 'Verification failed'}`}</Badge>
                     )}
                     {quoteVerify?.tcbStatus && (
-                        <Badge tone={quoteVerify.tcbStatus === 'Revoked' ? 'err' : (quoteVerify.tcbStatus === 'UpToDate' || quoteVerify.tcbStatus === 'SWHardeningNeeded') ? 'ok' : 'warn'}>
+                        <Badge tone={quoteVerify.tcbStatus === 'Revoked' ? 'err' : (quoteVerify.tcbStatus === 'UpToDate' || quoteVerify.tcbStatus === 'SWHardeningNeeded') && quoteVerify.success ? 'ok' : 'warn'}>
                             {`TCB: ${quoteVerify.tcbStatus}`}
                         </Badge>
                     )}

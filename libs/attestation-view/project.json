@@ -3,5 +3,13 @@
     "$schema": "../../node_modules/nx/schemas/project-schema.json",
     "sourceRoot": "libs/attestation-view/src",
     "projectType": "library",
-    "tags": ["scope:shared"]
+    "tags": ["scope:shared"],
+    "targets": {
+        "test": {
+            "executor": "nx:run-commands",
+            "options": {
+                "command": "npx jest --config libs/attestation-view/jest.config.cjs"
+            }
+        }
+    }
 }

@@ -305,6 +305,7 @@ function AttestedToolRow({
                             quoteVerifyError={state.quoteVerifyError}
                             expectations={expectations}
                             loading={state.loading}
+                            error={state.error}
                             challenge={state.challenge}
                             onChallengeChange={actions.setChallenge}
                             onRegenerateChallenge={actions.regenerateChallenge}

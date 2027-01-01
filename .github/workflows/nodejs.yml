@@ -45,6 +45,10 @@ jobs:
         run: |
           yarn run nx affected --target=lint --base=${{ env.NX_BASE }} --head=${{ env.NX_HEAD }}
 
+      - name: Test the attestation view
+        run: |
+          yarn run nx test @privasys/attestation-view
+
   build:
     name: Build
     runs-on: ${{ matrix.os-version }}
