@@ -258,7 +258,7 @@ export default function Platform() {
                     </pre>
                     <p className='mt-3 text-sm text-[#1d1d1f]/60 dark:text-[#f5f5f7]/60'>
                         Native binaries for Windows, macOS and Linux, on x86-64 and Arm64. Scoop needs no admin rights.
-                        Also available via Homebrew (<code className='bg-[#1d1d1f]/5 dark:bg-[#f5f5f7]/10 px-1 rounded'>brew install Privasys/tap/privasys</code>) and <code className='bg-[#1d1d1f]/5 dark:bg-[#f5f5f7]/10 px-1 rounded'>.deb</code>/<code className='bg-[#1d1d1f]/5 dark:bg-[#f5f5f7]/10 px-1 rounded'>.rpm</code> packages.
+                        Also available via winget (<code className='bg-[#1d1d1f]/5 dark:bg-[#f5f5f7]/10 px-1 rounded'>winget install --id Privasys.CLI --exact</code>), Homebrew (<code className='bg-[#1d1d1f]/5 dark:bg-[#f5f5f7]/10 px-1 rounded'>brew install Privasys/tap/privasys</code>) and <code className='bg-[#1d1d1f]/5 dark:bg-[#f5f5f7]/10 px-1 rounded'>.deb</code>/<code className='bg-[#1d1d1f]/5 dark:bg-[#f5f5f7]/10 px-1 rounded'>.rpm</code> packages.
                         See the <a href='https://docs.privasys.org/solutions/cli/install' className='underline hover:no-underline'>installation guide</a>.
                     </p>
                 </div>

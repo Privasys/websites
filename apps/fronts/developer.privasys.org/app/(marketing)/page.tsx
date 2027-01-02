@@ -117,7 +117,7 @@ export default function MarketingPage() {
                     </pre>
                     <p className="mt-3 text-sm text-black/60 dark:text-white/60">
                         Native binaries for Windows, macOS and Linux, on x86-64 and Arm64. Scoop needs no admin rights.
-                        Also available via Homebrew and .deb/.rpm packages, with a built-in{' '}
+                        Also available via winget, Homebrew and .deb/.rpm packages, with a built-in{' '}
                         <code className="bg-black/5 dark:bg-white/10 px-1 rounded">privasys update</code>. See the{' '}
                         <a href="https://docs.privasys.org/solutions/cli/install" className="underline hover:no-underline">
                             installation guide

@@ -1,6 +1,6 @@
 ---
 title: Install
-description: Install the privasys CLI on Windows, macOS or Linux, with Scoop, the install script, Homebrew, or OS packages, and verify the install.
+description: Install the privasys CLI on Windows, macOS or Linux, with Scoop, winget, the install script, Homebrew, or OS packages, and verify the install.
 ---
 
 import { Tabs, Tab } from 'fumadocs-ui/components/tabs';
@@ -23,6 +23,14 @@ No Scoop yet? Install it first (no administrator rights needed). This runs Scoop
 Set-ExecutionPolicy -ExecutionPolicy RemoteSigned -Scope CurrentUser
 Invoke-RestMethod -Uri https://get.scoop.sh | Invoke-Expression
 ```
+
+Or with winget, which comes with Windows 11 and recent Windows 10:
+
+```powershell
+winget install --id Privasys.CLI --exact
+```
+
+Microsoft reviews each version before winget offers it, so winget can be a few days behind a new release. Scoop has it at once.
 
 You can also download `privasys_<version>_windows_amd64.zip` (or `_arm64`) from the [latest release](https://github.com/Privasys/cli/releases/latest), check it against `checksums.txt`, and put `privasys.exe` on your `PATH`.
 
@@ -90,6 +98,12 @@ privasys update --check    # only report whether a newer release exists
 ```
 
 Package-manager installs are delegated to the package manager (`scoop update privasys`, `brew upgrade privasys`); script or manual installs are replaced in place after the binary's checksum is verified against the release's `checksums.txt`. With Scoop, run `scoop update` first so Scoop fetches the bucket and sees the new release, then `scoop update privasys`.
+
+If you installed with winget, update with winget, not with `privasys update`, so that winget knows which version you have:
+
+```powershell
+winget upgrade --id Privasys.CLI --exact
+```
 
 ## Next steps
 
